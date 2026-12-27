@@ -147,7 +147,11 @@ docker compose stop                                         # docker compose up 
 
 ## Update
 
-`./scripts/setup.sh update` makes a verified backup in the data volume, pulls the image, restarts and waits until the agent is ready. If it is not, the previous image and compose files are put back and started, and the command fails with the log. If the backup fails, nothing is changed; `--skip-backup` goes on without one. To update every night, add it to your crontab (`crontab -e`):
+`./scripts/setup.sh update` makes a verified backup in the data volume, pulls the image, restarts and waits until the agent is ready. If it is not, the previous image and compose files are put back and started, and the command fails with the log. If the backup fails, nothing is changed; `--skip-backup` goes on without one.
+
+In a clone it also moves the files, this script among them, forward to the release of the image. It leaves a clone alone that has your own changes or commits, or is on a branch other than `main`, and says so: run `git pull` there yourself.
+
+To update every night, add it to your crontab (`crontab -e`):
 
 ```cron
 0 4 * * * $HOME/nightporter/scripts/setup.sh update --yes >> $HOME/nightporter/update.log 2>&1
