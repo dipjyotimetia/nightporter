@@ -375,7 +375,8 @@ warn_path_routes() {
   done <<<"$(tailscale serve status 2>/dev/null </dev/null |
     awk -v port="$UI_PORT" '/^https?:/ { site = $1 }
       site ~ /^https:/ && $1 == "|--" && $2 != "/" && ($4 == "http://127.0.0.1:" port || $4 == "http://localhost:" port) { print site, $2 }')"
-  if [ "$found" = true ] && [ "$OPT_TAILSCALE" != on ]; then
+  # With an address of its own already, only the leftover route has to go: another port would move the agent off it.
+  if [ "$found" = true ] && [ "$OPT_TAILSCALE" != on ] && [[ "$(env_get PUBLIC_ORIGIN)" != https://*.ts.net* ]]; then
     say "Then publish it at an address of its own: ./scripts/setup.sh --with-tailscale --tailscale-port 8443"
   fi
 }

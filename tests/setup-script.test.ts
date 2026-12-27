@@ -408,6 +408,11 @@ describe("setup.sh update in a clone", () => {
     const result = await run(["update", "--port", "23456"], { env: { FAKE_ROUTES: routes("23456") } });
     expect(result.output).toContain("--set-path=/nightporter off");
     expect(result.output).toContain("--with-tailscale --tailscale-port 8443");
+
+    writeFileSync(path.join(dir, ".env"), `PUBLIC_ORIGIN=https://${NAME}\n`, { flag: "a" });
+    const published = await run(["update", "--port", "23456"], { env: { FAKE_ROUTES: routes("23456") } });
+    expect(published.output).toContain("--set-path=/nightporter off");
+    expect(published.output).not.toContain("--tailscale-port");
   });
 });
 
