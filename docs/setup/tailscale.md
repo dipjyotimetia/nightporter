@@ -38,17 +38,21 @@ When Tailscale runs on the same Linux machine as Docker Engine, run this in the 
 ./scripts/setup.sh --with-tailscale     # add --tailscale-port 8443 when another app has the address
 ```
 
-It sets `TAILSCALE_HOSTNAME` to this machine's tailnet name and `TAILSCALE_SERVE_SOCKET=/run/nightporter/ui.sock`, and points Serve at that socket where Docker keeps it. By hand:
+It tells the agent which address it is served at, and points Serve at the published port. By hand:
 
 ```bash
-printf 'TAILSCALE_HOSTNAME=%s\nTAILSCALE_SERVE_SOCKET=/run/nightporter/ui.sock\n' <machine>.<tailnet>.ts.net >> .env
+echo 'PUBLIC_ORIGIN=https://<machine>.<tailnet>.ts.net' >> .env              # with :8443 when you use that port
+echo 'TRUSTED_PROXIES=172.16.0.0/12,192.168.0.0/16,10.0.0.0/8' >> .env       # Docker's own networks
 docker compose up -d
-sudo tailscale serve --bg "unix:$(docker volume inspect -f '{{.Mountpoint}}' nightporter_agent-run)/ui.sock"
+sudo tailscale serve --bg --https=443 http://127.0.0.1:8787
 ```
 
-You sign in with the operator password. The container does not see the machine's `tailscaled`, so it cannot check who you are on the tailnet, and `TAILSCALE_USERS` has no effect. For sign-in with your tailnet identity, or on Docker Desktop, use the [Tailscale container](docker.md#tailscale-sidecar).
+You sign in with the operator password. The agent does not check who you are on the tailnet here, and `TAILSCALE_USERS` has no effect. For sign-in with your tailnet identity, or on Docker Desktop, use the [Tailscale container](docker.md#tailscale-sidecar).
 
-Pointing Serve at the published port and adding the name to `ALLOWED_HOSTS` is not enough: `/ready` answers, but the agent takes no sign-in there, because any program on the machine can reach that port and claim to be Tailscale.
+Two things to avoid:
+
+- **Serve to the port without those settings.** `/ready` answers, also with the name in `ALLOWED_HOSTS`, but the agent takes no sign-in at an address it does not know.
+- **Serve to the agent's Unix socket in Docker's volume** (`unix:/var/lib/docker/volumes/...`). The machine's `tailscaled` is root and follows links, and the container owns that folder. Code that takes over the container could put a link there to another socket of the machine, such as Docker's.
 
 ## Why a Unix socket
 

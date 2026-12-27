@@ -322,22 +322,20 @@ preflight_docker() {
 # ----------------------------------------------------------------------------
 # Tailscale on this machine
 
-MIN_TAILSCALE_VERSION="1.94" # the first with unix: targets
-SERVE_SOCKET="/run/nightporter/ui.sock"
+# Published on loopback only, the port sees every caller of this machine as one of Docker's private addresses.
+DOCKER_NETWORKS="172.16.0.0/12,192.168.0.0/16,10.0.0.0/8"
 TS_NAME="" TS_PUBLISHED=false
 
 # Stops before anything is written when this machine cannot publish the UI.
 preflight_tailscale() {
-  local v status
+  local status
   if [ "$(uname -s)" != Linux ] || [ "$(docker info -f '{{.OperatingSystem}}' 2>/dev/null </dev/null || true)" = "Docker Desktop" ]; then
-    die "--with-tailscale needs Docker Engine on Linux: here the containers run in a virtual machine that Tailscale cannot see into. Use the Tailscale container instead: docs/setup/docker.md#tailscale-sidecar"
+    die "--with-tailscale works with Docker Engine on Linux only. Use the Tailscale container instead: docs/setup/docker.md#tailscale-sidecar"
   fi
   if list_has "$(env_get COMPOSE_PROFILES)" , tailscale; then
     die "This installation publishes the control UI with the Tailscale container already (COMPOSE_PROFILES in .env)."
   fi
   have tailscale || die "Tailscale is not installed on this machine: https://tailscale.com/download/linux. Or use the Tailscale container: docs/setup/docker.md#tailscale-sidecar"
-  v="$(tailscale version 2>/dev/null </dev/null | head -n 1)"
-  version_ge "$v" "$MIN_TAILSCALE_VERSION" || die "Tailscale ${v:-(unknown version)} is too old; $MIN_TAILSCALE_VERSION or later is needed."
   status="$(tailscale status --json --peers=false 2>/dev/null </dev/null || true)"
   grep -q '"BackendState": *"Running"' <<<"$status" || die "Tailscale is not connected on this machine. Run: sudo tailscale up"
   TS_NAME="$(sed -n 's/^ *"DNSName": *"\([^"]*\)\.",*$/\1/p' <<<"$status" | head -n 1)"
@@ -364,21 +362,17 @@ as_root() {
   else return 126; fi
 }
 
-# Point Tailscale Serve at the agent's private socket. The agent works without it, so a failure is a warning.
+# Point Tailscale Serve at the published port. Never at the agent's Unix socket in Docker's volume: tailscaled is
+# root and follows links, so code in the container could put one there to any socket of this machine.
+# The agent works without Serve, so a failure is a warning.
 publish_tailscale() {
-  local dir target path_ to code=0 wait=30 cmd
-  # Root reaches the volume with the socket at its place on this machine.
-  dir="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/run/nightporter"}}{{.Source}}{{end}}{{end}}' "$(dc ps -q agent </dev/null)" 2>/dev/null </dev/null || true)"
-  if [ -z "$dir" ]; then
-    warn "Could not find the agent's socket on this machine, so nothing was published on the tailnet."
-    return 0
-  fi
-  target="unix:$dir/${SERVE_SOCKET##*/}"
+  local target path_ to code=0 wait=30 cmd
+  target="http://127.0.0.1:$UI_PORT"
   cmd="tailscale serve --bg --https=$TS_PORT $target"
   while read -r path_ to; do
     [ "$path_" = / ] || continue
     case "$to" in
-      "$target" | "http://127.0.0.1:$UI_PORT" | "http://localhost:$UI_PORT") ;;
+      "$target" | "http://localhost:$UI_PORT") ;;
       *)
         warn "$(tailscale_origin)/ already goes to $to, so it was left alone. Publish the control UI on another port: ./scripts/setup.sh --with-tailscale --tailscale-port 8443"
         return 0
@@ -401,7 +395,7 @@ publish_tailscale() {
   TS_PUBLISHED=true
   while read -r path_ to; do
     case "$path_" in "" | /) continue ;; esac
-    case "$to" in "http://127.0.0.1:$UI_PORT" | "http://localhost:$UI_PORT" | "$target")
+    case "$to" in "$target" | "http://localhost:$UI_PORT")
       warn "$(tailscale_origin)$path_ also goes to the agent, and the control UI does not work under a path. Remove it: sudo tailscale serve --https=$TS_PORT --set-path=$path_ off" ;;
     esac
   done <<<"$(tailscale_routes)"
@@ -636,18 +630,20 @@ EOF
   fi
   UI_PORT="$port"
 
-  # The private socket is what lets the agent trust the connection, so that a browser can sign in.
+  # Browser sign-in through Tailscale Serve, as through any other HTTPS proxy of the operator's.
   case "$OPT_TAILSCALE" in
     on)
-      env_set TAILSCALE_HOSTNAME "$TS_NAME"
-      env_set TAILSCALE_SERVE_SOCKET "$SERVE_SOCKET"
+      env_set PUBLIC_ORIGIN "$(tailscale_origin)"
+      env_default TRUSTED_PROXIES "$DOCKER_NETWORKS"
       ;;
     off)
-      if ! list_has "$(env_get COMPOSE_PROFILES)" , tailscale; then
-        env_unset_if TAILSCALE_HOSTNAME "$(env_get TAILSCALE_HOSTNAME)"
-        env_unset_if TAILSCALE_SERVE_SOCKET "$SERVE_SOCKET"
-        say "The control UI leaves your tailnet. To remove the address as well: sudo tailscale serve --https=$TS_PORT off"
-      fi
+      case "$(env_get PUBLIC_ORIGIN)" in
+        https://*.ts.net | https://*.ts.net:*)
+          say "The control UI leaves your tailnet. To remove the address as well, see: tailscale serve status"
+          env_unset_if PUBLIC_ORIGIN "$(env_get PUBLIC_ORIGIN)"
+          env_unset_if TRUSTED_PROXIES "$DOCKER_NETWORKS"
+          ;;
+      esac
       ;;
   esac
 
@@ -1112,8 +1108,15 @@ cmd_install() {
   step "Installing into $NIGHTPORTER_DIR ($MODE)"
   if [ "$OPT_START" = true ]; then preflight_docker; fi
   if [ "$OPT_TAILSCALE" = on ]; then
+    # A later run without the option keeps the port that was chosen before.
+    if [ -z "$TS_PORT" ] && [[ "$(env_get PUBLIC_ORIGIN)" =~ \.ts\.net:([0-9]+)$ ]]; then TS_PORT="${BASH_REMATCH[1]}"; fi
+    TS_PORT="${TS_PORT:-443}"
     valid_port "$TS_PORT" || die "--tailscale-port must be a number between 1 and 65535"
     preflight_tailscale
+    case "$(env_get PUBLIC_ORIGIN)" in
+      "" | "https://$TS_NAME" | "https://$TS_NAME":*) ;;
+      *) die "PUBLIC_ORIGIN in .env is $(env_get PUBLIC_ORIGIN), and the agent serves one address. Remove it there first to use Tailscale instead." ;;
+    esac
   fi
   install_files false
   configure
@@ -1229,7 +1232,7 @@ cmd_uninstall() {
 
 main() {
   COMMAND=install
-  OPT_PROVIDER="" OPT_SANDBOX="" OPT_LANGFUSE="" OPT_OBSERVABILITY="" OPT_TAILSCALE="" TS_PORT=443
+  OPT_PROVIDER="" OPT_SANDBOX="" OPT_LANGFUSE="" OPT_OBSERVABILITY="" OPT_TAILSCALE="" TS_PORT=""
   OPT_NO_BROWSER=false OPT_BUILD=false OPT_IMAGE="${NIGHTPORTER_IMAGE:-}" OPT_PORT="" OPT_DIR=""
   OPT_START=true OPT_SHOW_SECRET=false OPT_PURGE=false OPT_SKIP_BACKUP=false ASSUME_YES=false
   OPT_OUT="" OPT_PASSPHRASE_FILE=""

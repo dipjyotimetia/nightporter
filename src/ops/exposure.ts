@@ -63,7 +63,13 @@ function bindFindings(config: Config, tcp: ListenerView | undefined, inContainer
 
 /** Who else can reach the listener or post events to it. */
 function ingressFindings(config: Config, add: Add): void {
-  if (config.publicOrigin) {
+  if (config.publicOrigin && /\.ts\.net(:\d+)?$/.test(config.publicOrigin)) {
+    add(
+      "proxy.tailnet_origin",
+      "info",
+      `The control UI is served at ${config.publicOrigin}: your tailnet's access rules say who can try to sign in.`,
+    );
+  } else if (config.publicOrigin) {
     add(
       "proxy.public_origin",
       "warn",
@@ -147,7 +153,7 @@ function untrustedServeFindings(config: Config, tcp: ListenerView | undefined, i
   add(
     "tailscale.tcp_target",
     "warn",
-    `ALLOWED_HOSTS lists ${name}, but nobody can sign in there: Tailscale Serve to a TCP port is not a connection the agent can trust.`,
+    `ALLOWED_HOSTS lists ${name}, but nobody can sign in there: the agent does not know that Tailscale Serve is in front of it.`,
     inContainer
       ? "Run ./scripts/setup.sh --with-tailscale in the install directory; see docs/setup/tailscale.md."
       : "Set TAILSCALE_HOSTNAME=auto and TAILSCALE_SERVE_SOCKET, and run `sudo tailscale serve --bg unix:<socket>`; see docs/setup/tailscale.md.",

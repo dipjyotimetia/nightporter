@@ -49,9 +49,9 @@ With Tailscale on the same Linux machine:
 2. Run `./scripts/setup.sh --with-tailscale` in the install directory, for a new installation or one that runs already. If Serve is not enabled on your tailnet, Tailscale prints a link. Open it, and the script goes on.
 3. Set a password with `docker compose exec agent bun dist/cli.js auth setup`, and open `https://<machine>.<tailnet>.ts.net/ui` on another device.
 
-The script writes `TAILSCALE_HOSTNAME` and `TAILSCALE_SERVE_SOCKET` to `.env`, restarts the agent and points Tailscale Serve at the agent's private socket. It needs `sudo` for that last step; when it cannot use it, it prints the command to run. It leaves an address that serves another app alone.
+The script writes `PUBLIC_ORIGIN` and `TRUSTED_PROXIES` to `.env`, restarts the agent and points Tailscale Serve at the published port. It needs `sudo` for that last step; when it cannot use it, it prints the command to run. It leaves an address that serves another app alone.
 
-Do not publish the port yourself (`tailscale serve 8787`) or put the UI under a path (`--set-path=/nightporter`). `/ready` answers there, but nobody can sign in through the port, and under a path the page stays empty. [Tailscale](tailscale.md#with-docker) says why.
+`tailscale serve 8787` on its own is not enough, and neither is a path (`--set-path=/nightporter`). `/ready` answers there, but without those settings nobody can sign in, and under a path the page stays empty. [Tailscale](tailscale.md#with-docker) says why.
 
 On macOS or Docker Desktop, use the [Tailscale container](docker.md#tailscale-sidecar) instead.
 
@@ -182,7 +182,7 @@ What is traced and what content is captured is described in [Observability](../o
 | `permission denied` talking to the daemon | `sudo usermod -aG docker $USER`, then log out and in; or use rootless Docker. |
 | `Port 8787 is already in use` | `--port 8790`. For Grafana or Langfuse: `GRAFANA_PORT=3005 ./scripts/setup.sh`, `LANGFUSE_PORT=3105 ./scripts/setup.sh`. |
 | The page at the tailnet address is empty | It is published under a path. Run `./scripts/setup.sh --with-tailscale`, which also says how to remove that route. |
-| The sign-in form at the tailnet address is off | Serve points at the port instead of the private socket. Run `./scripts/setup.sh --with-tailscale`. |
+| The sign-in form at the tailnet address is off | The agent does not know that address. Run `./scripts/setup.sh --with-tailscale`. |
 | `Serve is not enabled on your tailnet` | Open the link that Tailscale printed, then run the script again. |
 | `denied` when pulling `ghcr.io/...` | The tag does not exist, or the image is in a private package of your own fork. The script offers `edge` or a source build, or stops without a terminal: choose with `--image` or `--build`. |
 | Build fails at `apt-get` or `playwright install` | The build needs network access to Debian mirrors and Playwright's CDN. Use `--no-browser` to skip Chromium, or pull the published image. |
