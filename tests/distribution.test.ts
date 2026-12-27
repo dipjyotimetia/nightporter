@@ -8,6 +8,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { loadEnvFile, parseEnvFile, readSettings, updateEnvFile } from "../src/cli/env-file.js";
+import { launchedBrowser } from "../src/cli/installation.js";
 import { createUiHandler, readUiDir, UI_CSP } from "../src/http/ui/static.js";
 import { collectUi, embedLibraryFiles, librariesLeftOut, referencedAssets } from "../scripts/build-native.js";
 
@@ -292,6 +293,29 @@ describe("embedded control UI", () => {
       expect(a?.[4]?.[1]).toBe(404);
     } finally {
       for (const server of servers) server.close();
+    }
+  });
+});
+
+describe("the browser doctor looks for", () => {
+  it("is the headless shell, the only one in the container image", () => {
+    const downloads = mkdtempSync(path.join(tmpdir(), "nightporter-browsers-"));
+    try {
+      const full = path.join(downloads, "chromium-1260", "chrome-linux64", "chrome");
+      const shell = path.join(
+        downloads,
+        "chromium_headless_shell-1260",
+        "chrome-headless-shell-linux64",
+        "chrome-headless-shell",
+      );
+      expect(launchedBrowser(full, true)).toBeUndefined();
+      mkdirSync(path.dirname(shell), { recursive: true });
+      writeFileSync(shell, "");
+      expect(launchedBrowser(full, true)).toBe(shell);
+      // With a window Playwright starts the full Chromium, which is not there.
+      expect(launchedBrowser(full, false)).toBeUndefined();
+    } finally {
+      rmSync(downloads, { recursive: true, force: true });
     }
   });
 });

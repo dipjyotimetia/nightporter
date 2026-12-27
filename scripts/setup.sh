@@ -69,7 +69,12 @@ Options:
                          (otel-lgtm), with the agent's OpenTelemetry pointed at it.
   --with-langfuse        Self-hosted Langfuse (compose.langfuse.yaml, 6 containers).
   --with-sandbox         Add compose.sandbox.yaml (bubblewrap for run_command).
-  --without-observability, --without-langfuse, --without-sandbox
+  --with-tailscale       Publish the control UI on your tailnet with the Tailscale
+                         that runs on this machine (needs sudo). For a Tailscale
+                         container instead, see docs/setup/docker.md.
+  --tailscale-port PORT  HTTPS port on the tailnet (default 443), for when another
+                         app has the address without a port.
+  --without-observability, --without-langfuse, --without-sandbox, --without-tailscale
                          Remove an option chosen by an earlier run.
   --no-browser           Use the image without Chromium (smaller; no browser_* tools).
   --build                Build the image from source instead of pulling it.
@@ -315,6 +320,94 @@ preflight_docker() {
 }
 
 # ----------------------------------------------------------------------------
+# Tailscale on this machine
+
+MIN_TAILSCALE_VERSION="1.94" # the first with unix: targets
+SERVE_SOCKET="/run/nightporter/ui.sock"
+TS_NAME="" TS_PUBLISHED=false
+
+# Stops before anything is written when this machine cannot publish the UI.
+preflight_tailscale() {
+  local v status
+  if [ "$(uname -s)" != Linux ] || [ "$(docker info -f '{{.OperatingSystem}}' 2>/dev/null </dev/null || true)" = "Docker Desktop" ]; then
+    die "--with-tailscale needs Docker Engine on Linux: here the containers run in a virtual machine that Tailscale cannot see into. Use the Tailscale container instead: docs/setup/docker.md#tailscale-sidecar"
+  fi
+  if list_has "$(env_get COMPOSE_PROFILES)" , tailscale; then
+    die "This installation publishes the control UI with the Tailscale container already (COMPOSE_PROFILES in .env)."
+  fi
+  have tailscale || die "Tailscale is not installed on this machine: https://tailscale.com/download/linux. Or use the Tailscale container: docs/setup/docker.md#tailscale-sidecar"
+  v="$(tailscale version 2>/dev/null </dev/null | head -n 1)"
+  version_ge "$v" "$MIN_TAILSCALE_VERSION" || die "Tailscale ${v:-(unknown version)} is too old; $MIN_TAILSCALE_VERSION or later is needed."
+  status="$(tailscale status --json --peers=false 2>/dev/null </dev/null || true)"
+  grep -q '"BackendState": *"Running"' <<<"$status" || die "Tailscale is not connected on this machine. Run: sudo tailscale up"
+  TS_NAME="$(sed -n 's/^ *"DNSName": *"\([^"]*\)\.",*$/\1/p' <<<"$status" | head -n 1)"
+  [ -n "$TS_NAME" ] || die "This machine has no name on the tailnet. Turn on MagicDNS: https://login.tailscale.com/admin/dns"
+  if grep -q '"CertDomains": *null' <<<"$status"; then
+    warn "HTTPS certificates look switched off for this tailnet, and browsers need them. Turn them on: https://login.tailscale.com/admin/dns"
+  fi
+}
+
+tailscale_origin() {
+  if [ "$TS_PORT" = 443 ]; then printf 'https://%s' "$TS_NAME"; else printf 'https://%s:%s' "$TS_NAME" "$TS_PORT"; fi
+}
+
+# What the address serves now, as "<path> <target>" lines.
+tailscale_routes() {
+  tailscale serve status 2>/dev/null </dev/null |
+    awk -v site="$(tailscale_origin)" '/^https?:/ { on = ($1 == site) } on && $1 == "|--" { print $2, $4 }'
+}
+
+as_root() {
+  if [ "$(id -u)" = 0 ]; then "$@"
+  elif sudo -n true 2>/dev/null </dev/null; then sudo -n "$@"
+  elif tty_ok; then sudo "$@"
+  else return 126; fi
+}
+
+# Point Tailscale Serve at the agent's private socket. The agent works without it, so a failure is a warning.
+publish_tailscale() {
+  local dir target path_ to code=0 wait=30 cmd
+  # Root reaches the volume with the socket at its place on this machine.
+  dir="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/run/nightporter"}}{{.Source}}{{end}}{{end}}' "$(dc ps -q agent </dev/null)" 2>/dev/null </dev/null || true)"
+  if [ -z "$dir" ]; then
+    warn "Could not find the agent's socket on this machine, so nothing was published on the tailnet."
+    return 0
+  fi
+  target="unix:$dir/${SERVE_SOCKET##*/}"
+  cmd="tailscale serve --bg --https=$TS_PORT $target"
+  while read -r path_ to; do
+    [ "$path_" = / ] || continue
+    case "$to" in
+      "$target" | "http://127.0.0.1:$UI_PORT" | "http://localhost:$UI_PORT") ;;
+      *)
+        warn "$(tailscale_origin)/ already goes to $to, so it was left alone. Publish the control UI on another port: ./scripts/setup.sh --with-tailscale --tailscale-port 8443"
+        return 0
+        ;;
+    esac
+  done <<<"$(tailscale_routes)"
+  step "Publishing the control UI at $(tailscale_origin)"
+  # Where Serve is not enabled yet, the command prints a link and waits until someone has opened it.
+  if tty_ok; then wait=300; fi
+  as_root timeout --foreground "$wait" tailscale serve --bg "--https=$TS_PORT" "$target" >&2 || code=$?
+  if [ "$code" != 0 ]; then
+    case "$code" in
+      124) warn "Tailscale did not finish. If it printed a link above, open it to allow Serve on your tailnet, then run:" ;;
+      126) warn "Publishing needs root. Run:" ;;
+      *) warn "Tailscale refused (see above). Once that is solved, run:" ;;
+    esac
+    say "  sudo $cmd"
+    return 0
+  fi
+  TS_PUBLISHED=true
+  while read -r path_ to; do
+    case "$path_" in "" | /) continue ;; esac
+    case "$to" in "http://127.0.0.1:$UI_PORT" | "http://localhost:$UI_PORT" | "$target")
+      warn "$(tailscale_origin)$path_ also goes to the agent, and the control UI does not work under a path. Remove it: sudo tailscale serve --https=$TS_PORT --set-path=$path_ off" ;;
+    esac
+  done <<<"$(tailscale_routes)"
+}
+
+# ----------------------------------------------------------------------------
 # Files
 
 REFRESHED_FILES="" # "<rel>:<stamp>" of the files install_files replaced, for restore_files
@@ -542,6 +635,21 @@ EOF
     env_set ALLOWED_HOSTS "$hosts"
   fi
   UI_PORT="$port"
+
+  # The private socket is what lets the agent trust the connection, so that a browser can sign in.
+  case "$OPT_TAILSCALE" in
+    on)
+      env_set TAILSCALE_HOSTNAME "$TS_NAME"
+      env_set TAILSCALE_SERVE_SOCKET "$SERVE_SOCKET"
+      ;;
+    off)
+      if ! list_has "$(env_get COMPOSE_PROFILES)" , tailscale; then
+        env_unset_if TAILSCALE_HOSTNAME "$(env_get TAILSCALE_HOSTNAME)"
+        env_unset_if TAILSCALE_SERVE_SOCKET "$SERVE_SOCKET"
+        say "The control UI leaves your tailnet. To remove the address as well: sudo tailscale serve --https=$TS_PORT off"
+      fi
+      ;;
+  esac
 
   # Compose files and profiles, kept in .env so plain `docker compose` uses them.
   files="$(env_get COMPOSE_FILE)"
@@ -954,6 +1062,7 @@ summary() {
   say "${C_BOLD}nightporter${C_OFF} in $NIGHTPORTER_DIR"
   say ""
   say "  Control UI     http://localhost:$UI_PORT/ui"
+  if [ "$TS_PUBLISHED" = true ]; then say "  On the tailnet $(tailscale_origin)/ui  (the first visit can take a minute, while Tailscale gets a certificate)"; fi
   say "  Sign in with   Your operator password, or APPROVAL_SECRET from $ENV_FILE if no password is set"
   say "  Set password   docker compose exec agent bun dist/cli.js auth setup"
   say "  Model          $(env_get BRAIN)"
@@ -978,6 +1087,10 @@ summary() {
     say "  $cdcmd && docker compose up -d"
     say ""
   fi
+  if [ "$started" = false ] && [ "$OPT_TAILSCALE" = on ]; then
+    say "Then publish it on the tailnet by running this script again with --with-tailscale."
+    say ""
+  fi
   say "Next:"
   say "  $cdcmd"
   say "  docker compose exec agent bun dist/cli.js doctor          # check the setup"
@@ -998,6 +1111,10 @@ cmd_install() {
   select_files_ref
   step "Installing into $NIGHTPORTER_DIR ($MODE)"
   if [ "$OPT_START" = true ]; then preflight_docker; fi
+  if [ "$OPT_TAILSCALE" = on ]; then
+    valid_port "$TS_PORT" || die "--tailscale-port must be a number between 1 and 65535"
+    preflight_tailscale
+  fi
   install_files false
   configure
   if [ "$WITH_SANDBOX" = true ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
@@ -1005,6 +1122,7 @@ cmd_install() {
   fi
   if [ "$OPT_START" = true ]; then
     start_stack
+    if [ "$OPT_TAILSCALE" = on ]; then publish_tailscale; fi
     if tty_ok && grep -q '"passwordConfigured":false' <<<"$(dc exec -T agent bun dist/cli.js auth status </dev/null 2>/dev/null || true)"; then
       case "$(ask 'Create an operator password now (15+ characters)? [Y/n] ')" in
         n|N|no|NO) ;;
@@ -1049,7 +1167,7 @@ cmd_update() {
     install_files true
   fi
   # Re-read options from .env without changing them.
-  OPT_PROVIDER="" OPT_SANDBOX="" OPT_LANGFUSE="" OPT_OBSERVABILITY=""
+  OPT_PROVIDER="" OPT_SANDBOX="" OPT_LANGFUSE="" OPT_OBSERVABILITY="" OPT_TAILSCALE=""
   configure
   start_stack
   summary true
@@ -1111,7 +1229,7 @@ cmd_uninstall() {
 
 main() {
   COMMAND=install
-  OPT_PROVIDER="" OPT_SANDBOX="" OPT_LANGFUSE="" OPT_OBSERVABILITY=""
+  OPT_PROVIDER="" OPT_SANDBOX="" OPT_LANGFUSE="" OPT_OBSERVABILITY="" OPT_TAILSCALE="" TS_PORT=443
   OPT_NO_BROWSER=false OPT_BUILD=false OPT_IMAGE="${NIGHTPORTER_IMAGE:-}" OPT_PORT="" OPT_DIR=""
   OPT_START=true OPT_SHOW_SECRET=false OPT_PURGE=false OPT_SKIP_BACKUP=false ASSUME_YES=false
   OPT_OUT="" OPT_PASSPHRASE_FILE=""
@@ -1126,7 +1244,7 @@ main() {
       --*=*) val="${arg#*=}" arg="${arg%%=*}" ;;
     esac
     case "$arg" in
-      --provider | --image | --port | --dir | --out | --passphrase-file)
+      --provider | --image | --port | --tailscale-port | --dir | --out | --passphrase-file)
         if [ -z "$val" ]; then
           [ $# -ge 2 ] || die "$arg needs a value"
           val="$2"
@@ -1146,6 +1264,9 @@ main() {
       --without-observability) OPT_OBSERVABILITY=off ;;
       --with-langfuse) OPT_LANGFUSE=on ;;
       --without-langfuse) OPT_LANGFUSE=off ;;
+      --with-tailscale) OPT_TAILSCALE=on ;;
+      --without-tailscale) OPT_TAILSCALE=off ;;
+      --tailscale-port) TS_PORT="$val" ;;
       --with-sandbox) OPT_SANDBOX=on ;;
       --without-sandbox) OPT_SANDBOX=off ;;
       --no-browser) OPT_NO_BROWSER=true ;;

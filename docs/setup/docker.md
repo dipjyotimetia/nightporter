@@ -95,7 +95,13 @@ The agent cannot touch the host beyond what you mount. To let it read your proje
 
 Chromium runs headless inside the container without its own sandbox, as Playwright does by default; the container and the browser's host checks are its boundaries. Its profile lives in the data volume.
 
+## Tailscale on this machine
+
+If Tailscale already runs on the Linux machine, `./scripts/setup.sh --with-tailscale` publishes the control UI with it. See [Tailscale](tailscale.md#with-docker).
+
 ## Tailscale sidecar
+
+Use this on Docker Desktop, or to sign in with your tailnet identity instead of a password.
 
 ```bash
 docker compose --profile tailscale up -d

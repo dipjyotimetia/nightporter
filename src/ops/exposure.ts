@@ -139,6 +139,21 @@ function tailscaleFindings(config: Config, ts: ExposureContext["tailscale"], add
   }
 }
 
+/** Serve to the TCP port gets as far as the page, and there nobody can sign in. */
+function untrustedServeFindings(config: Config, tcp: ListenerView | undefined, inContainer: boolean, add: Add): void {
+  if (config.tailscaleServeSocket || config.publicOrigin || tcp?.scope === "tailnet") return;
+  const name = config.allowedHosts.map((host) => host.replace(/:\d+$/, "")).find((host) => /\.ts\.net$/i.test(host));
+  if (!name) return;
+  add(
+    "tailscale.tcp_target",
+    "warn",
+    `ALLOWED_HOSTS lists ${name}, but nobody can sign in there: Tailscale Serve to a TCP port is not a connection the agent can trust.`,
+    inContainer
+      ? "Run ./scripts/setup.sh --with-tailscale in the install directory; see docs/setup/tailscale.md."
+      : "Set TAILSCALE_HOSTNAME=auto and TAILSCALE_SERVE_SOCKET, and run `sudo tailscale serve --bg unix:<socket>`; see docs/setup/tailscale.md.",
+  );
+}
+
 function funnelFindings(config: Config, ts: ExposureContext["tailscale"], add: Add): void {
   const funnel = ts?.serve?.funnel ?? [];
   if (funnel.length > 0) {
@@ -245,6 +260,7 @@ export function assessExposure(config: Config, context: ExposureContext = {}): E
   bindFindings(config, tcp, inContainer, add);
   ingressFindings(config, add);
   tailscaleFindings(config, ts, add);
+  untrustedServeFindings(config, tcp, inContainer, add);
   funnelFindings(config, ts, add);
   chatFindings(config, add);
   processFindings(config, context, inContainer, add);

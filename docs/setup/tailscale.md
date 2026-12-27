@@ -2,7 +2,7 @@
 
 Keep the runtime on loopback and let [`tailscale serve`](https://tailscale.com/kb/1312/serve) publish it to your tailnet only, with HTTPS and your Tailscale identity. You can then open the control UI from your laptop or phone and be signed in as your tailnet user, without typing the operator secret.
 
-This page covers a native install. For Docker, use the [Tailscale sidecar profile](docker.md#tailscale-sidecar); the same trust rules apply.
+The steps below are for a native install. For Docker, see [With Docker](#with-docker); the same trust rules apply.
 
 ## Set up
 
@@ -23,6 +23,32 @@ bun dist/cli.js doctor                   # prints the URL, the serve command and
 Open `https://<machine>.<tailnet>.ts.net/ui`. You are signed in as your tailnet user.
 
 `unix:` targets need Tailscale 1.94 or later. Without `TAILSCALE_HOSTNAME` the server refuses what Serve forwards. For password login use the private Serve socket or an SSH tunnel to localhost. TCP forwarding alone does not establish a trusted HTTPS origin for the dashboard.
+
+Always publish the UI at the root of an address, never under a path (`--set-path`): the page asks for its files and the API at the root, so under a path it stays empty. It also shares its sign-in with everything else on the same origin. If another app has the address already, give the agent a port of its own:
+
+```bash
+sudo tailscale serve --bg --https=8443 unix:/run/nightporter/ui.sock   # https://<machine>.<tailnet>.ts.net:8443/ui
+```
+
+## With Docker
+
+When Tailscale runs on the same Linux machine as Docker Engine, run this in the install directory:
+
+```bash
+./scripts/setup.sh --with-tailscale     # add --tailscale-port 8443 when another app has the address
+```
+
+It sets `TAILSCALE_HOSTNAME` to this machine's tailnet name and `TAILSCALE_SERVE_SOCKET=/run/nightporter/ui.sock`, and points Serve at that socket where Docker keeps it. By hand:
+
+```bash
+printf 'TAILSCALE_HOSTNAME=%s\nTAILSCALE_SERVE_SOCKET=/run/nightporter/ui.sock\n' <machine>.<tailnet>.ts.net >> .env
+docker compose up -d
+sudo tailscale serve --bg "unix:$(docker volume inspect -f '{{.Mountpoint}}' nightporter_agent-run)/ui.sock"
+```
+
+You sign in with the operator password. The container does not see the machine's `tailscaled`, so it cannot check who you are on the tailnet, and `TAILSCALE_USERS` has no effect. For sign-in with your tailnet identity, or on Docker Desktop, use the [Tailscale container](docker.md#tailscale-sidecar).
+
+Pointing Serve at the published port and adding the name to `ALLOWED_HOSTS` is not enough: `/ready` answers, but the agent takes no sign-in there, because any program on the machine can reach that port and claim to be Tailscale.
 
 ## Why a Unix socket
 

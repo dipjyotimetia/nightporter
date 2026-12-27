@@ -25,7 +25,8 @@ case "$1" in
   image)
     if [ "$2" = inspect ] && has "$FAKE_CACHED" "$3"; then echo '[{}]'; exit 0; fi
     exit 1 ;;
-  inspect) [ -z "$FAKE_RUNNING" ] || echo sha256:old; exit 0 ;;
+  inspect) case "$*" in *Mounts*) echo /volumes/agent-run/_data; exit 0 ;; esac
+    [ -z "$FAKE_RUNNING" ] || echo sha256:old; exit 0 ;;
   compose)
     shift
     while [ $# -gt 0 ]; do
@@ -52,6 +53,23 @@ for a in "$@"; do case "$a" in *%\\{http_code\\}*) printf 200 ;; esac; done
 exit 0
 `;
 
+const NAME = "atlas.tail1234.ts.net";
+
+/** FAKE_ROUTES is what \`tailscale serve status\` prints, in the format of Tailscale 1.104. */
+const FAKE_TAILSCALE = `#!/usr/bin/env bash
+case "$1 $2" in
+  "version "*) echo "\${FAKE_TS_VERSION:-1.104.7}" ;;
+  "status "*) printf '{\\n  "BackendState": "%s",\\n  "Self": {\\n    "DNSName": "${NAME}.",\\n  },\\n  "CertDomains": ["${NAME}"]\\n}\\n' "\${FAKE_TS_STATE:-Running}" ;;
+  "serve status") printf '%b' "$FAKE_ROUTES" ;;
+  *) printf 'tailscale %s\\n' "$*" >> "$FAKE_LOG"; exit "\${FAKE_TS_EXIT:-0}" ;;
+esac
+`;
+
+const FAKE_SUDO = `#!/usr/bin/env bash
+[ "$1" = -n ] && shift
+exec "$@"
+`;
+
 let root: string;
 let bin: string;
 let dir: string;
@@ -65,6 +83,11 @@ beforeEach(() => {
   mkdirSync(bin);
   writeFileSync(path.join(bin, "docker"), FAKE_DOCKER);
   writeFileSync(path.join(bin, "curl"), FAKE_CURL);
+  for (const [name, text] of [
+    ["tailscale", FAKE_TAILSCALE],
+    ["sudo", FAKE_SUDO],
+  ] as const)
+    writeFileSync(path.join(bin, name), text, { mode: 0o755 });
   chmodSync(path.join(bin, "docker"), 0o755);
   chmodSync(path.join(bin, "curl"), 0o755);
 });
@@ -80,6 +103,7 @@ async function setup(
     running?: boolean;
     backupFails?: boolean;
     brokenStarts?: number;
+    env?: Record<string, string>;
   } = {},
 ) {
   writeFileSync(log, "");
@@ -97,6 +121,7 @@ async function setup(
       FAKE_BACKUP_FAIL: fake.backupFails ? "1" : "",
       FAKE_BROKEN: fake.brokenStarts ? String(fake.brokenStarts) : "",
       FAKE_BUILD_FAIL: fake.buildFails ? "1" : "",
+      ...fake.env,
     },
     stdin: "ignore",
     stdout: "pipe",
@@ -308,5 +333,64 @@ esac
     const [code, output] = await Promise.all([proc.exited, proc.stderr.text()]);
     expect({ code, output }).toMatchObject({ code: 0 });
     expect(readFileSync(log, "utf8")).toContain(`/nightporter/${ref}/compose.yaml`);
+  });
+});
+
+// The script refuses elsewhere: Docker runs in a virtual machine there.
+describe.skipIf(process.platform !== "linux")("setup.sh --with-tailscale", () => {
+  const TARGET = "unix:/volumes/agent-run/_data/ui.sock";
+  const image = `${REPO}:0.3.0`;
+  const publish = (env: Record<string, string> = {}, args: string[] = []) =>
+    setup(["--provider", "mock", "--image", image, "--with-tailscale", ...args], { pullable: [image], env });
+
+  it("gives the agent its private socket and points Serve at it", async () => {
+    const result = await publish();
+    expect(result.code).toBe(0);
+    expect(saved("TAILSCALE_HOSTNAME")).toBe(NAME);
+    expect(saved("TAILSCALE_SERVE_SOCKET")).toBe("/run/nightporter/ui.sock");
+    expect(result.calls).toContain(`tailscale serve --bg --https=443 ${TARGET}`);
+    expect(result.output).toContain(`https://${NAME}/ui`);
+  });
+
+  it("leaves another app's address alone, and takes a port of its own", async () => {
+    const taken = `https://${NAME} (tailnet only)\\n|-- / proxy http://127.0.0.1:3000\\n`;
+    const refused = await publish({ FAKE_ROUTES: taken });
+    expect(refused.code).toBe(0);
+    expect(refused.calls).not.toContain("tailscale serve --bg");
+    expect(refused.output).toContain("--tailscale-port 8443");
+    const moved = await publish({ FAKE_ROUTES: taken }, ["--tailscale-port", "8443"]);
+    expect(moved.calls).toContain(`tailscale serve --bg --https=8443 ${TARGET}`);
+    expect(moved.output).toContain(`https://${NAME}:8443/ui`);
+  });
+
+  it("says how to remove a route under a path", async () => {
+    const routes = `https://${NAME} (tailnet only)\\n|-- /            proxy ${TARGET}\\n|-- /nightporter proxy ${TARGET}\\n`;
+    const result = await publish({ FAKE_ROUTES: routes });
+    expect(result.output).toContain("--set-path=/nightporter off");
+  });
+
+  it("keeps the agent running and prints the command when Serve is not enabled", async () => {
+    const result = await publish({ FAKE_TS_EXIT: "124" });
+    expect(result.code).toBe(0);
+    expect(result.output).toContain(`sudo tailscale serve --bg --https=443 ${TARGET}`);
+    expect(result.output).not.toContain("On the tailnet");
+  });
+
+  it("changes nothing when Tailscale cannot publish", async () => {
+    for (const env of [{ FAKE_TS_STATE: "NeedsLogin" }, { FAKE_TS_VERSION: "1.92.0" }]) {
+      const result = await publish(env);
+      expect(result.code).toBe(1);
+      expect(existsSync(path.join(dir, ".env"))).toBe(false);
+    }
+  });
+
+  it("takes its settings out again, and leaves those of others", async () => {
+    await publish();
+    writeFileSync(path.join(dir, ".env"), "ALLOWED_HOSTS=agent.example.com\n", { flag: "a" });
+    const result = await setup(["--no-start", "--without-tailscale"]);
+    expect(result.code).toBe(0);
+    expect(saved("TAILSCALE_SERVE_SOCKET")).toBeUndefined();
+    expect(saved("TAILSCALE_HOSTNAME")).toBeUndefined();
+    expect(saved("ALLOWED_HOSTS")).toContain("agent.example.com");
   });
 });

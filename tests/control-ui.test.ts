@@ -206,6 +206,12 @@ describe("control API", () => {
     expect(html).toContain('name="theme-color"');
   });
 
+  it("explains an empty page only while the stylesheet is missing", () => {
+    const ui = path.join(import.meta.dir, "..", "ui");
+    expect(readFileSync(path.join(ui, "index.html"), "utf8")).toContain('class="boot-help"');
+    expect(readFileSync(path.join(ui, "src/styles/base.css"), "utf8")).toMatch(/\.boot-help \{\s*display: none;/);
+  });
+
   it("answers /ui with a build hint when no UI is built, and serves nothing when the UI is off", async () => {
     const empty = path.join(root, "no-ui");
     mkdirSync(empty, { recursive: true });
