@@ -120,11 +120,13 @@ Read [the script](scripts/setup.sh) before you pipe it into a shell. It generate
 
 ### With an AI agent
 
-Give an agent that can run commands on the machine, such as Claude Code or Hermes, this line. [The skill](skills/nightporter-setup/SKILL.md) makes it ask before it uses `sudo`, leaves keys and passwords to you, and has it check that you can sign in:
+Give this line to any agent that can run commands on the machine: Codex, Claude Code, Gemini CLI, GitHub Copilot, Cursor, Hermes and others. [The skill](skills/nightporter-setup/SKILL.md) makes it ask before it uses `sudo`, leaves keys and passwords to you, and has it check that you can sign in:
 
 ```text
 Read https://dipjyotimetia.github.io/nightporter/SKILL.md and set up Nightporter on this machine.
 ```
+
+To keep the skill, see [Let an AI agent set it up](docs/setup/quickstart.md#let-an-ai-agent-set-it-up).
 
 ### See what it is doing
 

@@ -3,7 +3,7 @@ import { chatGptAccount } from "../agent/brains/chatgpt-auth.js";
 import { openRouterSignedIn } from "../agent/brains/openrouter-auth.js";
 import { resolveBrainKind, usesClaudeSubscription } from "../agent/brains/label.js";
 import { claudeCodeProblem, sdkSandboxProblem } from "../agent/sdk/process.js";
-import type { Config } from "../core/config.js";
+import { type Config, PROVIDER_KEY_ENV } from "../core/config.js";
 import type { Db } from "../core/db.js";
 import { packaging } from "../core/version.js";
 import { checkSealedFiles, vaultKeyPath } from "../core/sealed-file.js";
@@ -102,7 +102,7 @@ async function modelCheck(config: Config, probe: boolean): Promise<Check> {
       status: "warn",
       name,
       detail: "offline demo model: it only repeats what you send",
-      fix: "nightporter config set BRAIN=anthropic ANTHROPIC_API_KEY",
+      fix: `nightporter config set BRAIN=<provider> <PROVIDER>_API_KEY (${Object.keys(PROVIDER_KEY_ENV).join(", ")})`,
     };
   }
   if (kind === "anthropic" && usesClaudeSubscription(config)) {

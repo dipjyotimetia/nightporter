@@ -1,6 +1,8 @@
 ---
 name: nightporter-setup
 description: Install, set up, repair, update or remove Nightporter, the always-on personal agent, on Linux, macOS, Windows (WSL 2) or Docker, and publish its control UI over Tailscale. Use when someone asks to install or fix Nightporter.
+license: MIT
+compatibility: Any agent that can run shell commands on the machine. Needs internet access.
 ---
 
 # Set up Nightporter
@@ -31,8 +33,20 @@ command -v nightporter ~/.local/bin/nightporter; curl -s http://127.0.0.1:8787/a
 Ask these together, with your recommendation, and skip what you already know:
 
 1. **Where does it run?** *Native* if it should work with the files and programs of this machine; *Docker* if it should see only its own container. Without a preference: Docker on a server that has it, native on a personal computer.
-2. **Which model provider?** `anthropic`, `openai`, `gemini` or `openrouter`. Without a key yet, use `mock`: it only repeats what you send, and the person adds the key later on the Models screen.
+2. **Which model provider?** See [the providers](#providers). Do not assume it is the one that you run on. Without a key yet, use `mock`: it only repeats what you send, and the person adds the key later on the Models screen.
 3. **Open it from other devices?** If yes, over Tailscale.
+
+### Providers
+
+| `--provider` and `BRAIN` | Key | Without a key |
+| --- | --- | --- |
+| `openai` | `OPENAI_API_KEY` | **Sign in with ChatGPT** on the Models screen |
+| `anthropic` | `ANTHROPIC_API_KEY` | |
+| `gemini` | `GEMINI_API_KEY` | |
+| `openrouter`: models of many makers | `OPENROUTER_API_KEY` | **Sign in with OpenRouter** on the Models screen |
+| `mock`: offline demo | none | |
+
+Below, PROVIDER and PROVIDER_API_KEY stand for the row the person chose.
 
 ## 3a. Docker
 
@@ -44,7 +58,7 @@ bash /tmp/nightporter-setup.sh --yes --provider mock      # add --port N, --no-b
 cd ~/nightporter
 ```
 
-- With a real provider, its key must be in the environment of that command (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`). If it is not there already, install with `mock` and let the person add it: see [the key](#4-key-and-password).
+- With a real provider, use `--provider PROVIDER`, with its key in the environment of that command. If it is not there already, install with `mock` and let the person add it: see [the key](#4-key-and-password).
 - Settings are in `.env`. After a change run `docker compose up -d`; `restart` does not read it again. `config set` does not work in the container.
 - Commands: `docker compose exec -T agent bun dist/cli.js <command>`.
 
@@ -80,9 +94,9 @@ Ask the person to run these in their own terminal. Both prompts hide what they t
 | | Docker, in `~/nightporter` | Native |
 | --- | --- | --- |
 | Password | `docker compose exec agent bun dist/cli.js auth setup` | `nightporter auth setup` |
-| Key | *Models* in the control UI: **Enter API key**, then **Use this provider** | The same, or `nightporter config set BRAIN=anthropic ANTHROPIC_API_KEY` and `nightporter service restart` |
+| Key | *Models* in the control UI: **Enter API key** or the sign-in, then **Use this provider** | The same, or `nightporter config set BRAIN=PROVIDER PROVIDER_API_KEY` and `nightporter service restart` |
 
-If they gave you a file with the secret in it, use `auth setup --password-stdin < FILE` (Docker: `exec -T`) or `config set ANTHROPIC_API_KEY --stdin < FILE`, and tell them to delete the file.
+If they gave you a file with the secret in it, use `auth setup --password-stdin < FILE` (Docker: `exec -T`) or `config set BRAIN=PROVIDER PROVIDER_API_KEY --stdin < FILE`, and tell them to delete the file.
 
 ## 5. Other devices: Tailscale
 
@@ -124,7 +138,7 @@ Start with `doctor` and the log (`docker compose logs --tail 50 agent`, `nightpo
 | --- | --- |
 | Blank page over Tailscale | It is published under a path. Do [step 5](#5-other-devices-tailscale); it prints how to remove the old route. |
 | Page opens, sign-in form is off | The agent does not know that address. Do [step 5](#5-other-devices-tailscale). |
-| `ANTHROPIC_API_KEY is required when BRAIN=anthropic` | The key is not saved where the service reads it. See [the key](#4-key-and-password). |
+| `..._API_KEY is required when BRAIN=...` | The key is not saved where the service reads it. See [the key](#4-key-and-password). |
 | `Port 8787 is already in use` | `--port 8790`, or stop the older copy after asking. |
 | The image cannot be pulled | Check the network, and try again. Use `--image ...:edge` or `--build` only if the person agrees. |
 | `bubblewrap ... cannot create a sandbox here` on Ubuntu | <https://dipjyotimetia.github.io/nightporter/docs/setup/linux-systemd.html#ubuntu-let-bubblewrap-work> |

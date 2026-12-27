@@ -35,8 +35,8 @@ cd nightporter
 In a terminal it asks which model provider to use and reads the API key without echoing it. Run it without a terminal, or with `--yes`, and it takes the key from `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` or `OPENROUTER_API_KEY` in the environment, or falls back to the offline mock model. For example, in automation:
 
 ```bash
-export ANTHROPIC_API_KEY=...      # never put keys on the command line
-./scripts/setup.sh --yes --provider anthropic --with-observability
+export OPENAI_API_KEY=...      # or ANTHROPIC_, GEMINI_ or OPENROUTER_API_KEY; never put keys on the command line
+./scripts/setup.sh --yes --provider openai --with-observability
 ```
 
 Interactive installation offers password setup after the service becomes ready. Open <http://localhost:8787/ui> and sign in. If you skip setup or use `--yes`, run `docker compose exec agent bun dist/cli.js auth setup` in the install directory when ready. See [CLI login and password recovery](../operations.md#operator-login).
@@ -57,13 +57,24 @@ On macOS or Docker Desktop, use the [Tailscale container](docker.md#tailscale-si
 
 ### Let an AI agent set it up
 
-Give Claude Code, Hermes or another agent that can run commands on the machine this line:
+Any agent that can run commands on the machine can do it: Codex, Claude Code, Gemini CLI, GitHub Copilot, Cursor, Hermes and others. It needs no installed skill, only this line:
 
 ```text
 Read https://dipjyotimetia.github.io/nightporter/SKILL.md and set up Nightporter on this machine.
 ```
 
-[The skill](../../skills/nightporter-setup/SKILL.md) covers every way to install it, and repair, updates and removal. It tells the agent to look for an existing installation first, to ask before it uses `sudo`, to leave keys and passwords to you, and to check that you can sign in before it says it is done. To keep it, copy the folder `skills/nightporter-setup` to where your agent reads its skills, such as `~/.claude/skills`.
+[The skill](../../skills/nightporter-setup/SKILL.md) covers every way to install it, and repair, updates and removal. It tells the agent to look for an existing installation first, to ask before it uses `sudo`, to leave keys and passwords to you, and to check that you can sign in before it says it is done.
+
+To keep the skill, install it for the agents you use. It follows the open [Agent Skills](https://agentskills.io) format:
+
+| Agent | Command |
+| --- | --- |
+| Any of the 70 or so that [`skills`](https://github.com/vercel-labs/skills) knows (needs Node.js) | `npx skills add dipjyotimetia/nightporter --skill nightporter-setup -g` |
+| Hermes | `hermes skills install https://dipjyotimetia.github.io/nightporter/SKILL.md` |
+| By hand: Codex, Gemini CLI, GitHub Copilot and others | Copy the folder `skills/nightporter-setup` to `~/.agents/skills/` |
+| By hand: Claude Code | Copy it to `~/.claude/skills/` |
+
+The agent that sets it up and the model that Nightporter then uses have nothing to do with each other. Codex can set up a Nightporter that runs on Gemini.
 
 ## Options
 

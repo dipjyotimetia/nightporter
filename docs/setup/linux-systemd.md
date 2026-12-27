@@ -26,7 +26,7 @@ cd /opt/nightporter && sudo bun install --frozen-lockfile && sudo bun run build
 sudo install -d -m 750 -g nightporter /etc/nightporter
 sudo install -m 600 deploy/env.example /etc/nightporter/env
 sudo sed -i "s/^WEBHOOK_SECRET=$/&$(openssl rand -hex 32)/; s/^APPROVAL_SECRET=$/&$(openssl rand -hex 32)/" /etc/nightporter/env
-sudoedit /etc/nightporter/env                  # BRAIN with its key (BRAIN=mock needs none), and TZ
+sudoedit /etc/nightporter/env                  # the key of your model provider (without one it is an offline demo), and TZ
 ```
 
 On Ubuntu, do [the next step](#ubuntu-let-bubblewrap-work) before you start it. Then:
@@ -75,7 +75,7 @@ Any program on the machine can then get such a namespace by starting `bwrap`. Th
 [`deploy/env.example`](../../deploy/env.example) is a starting point for `/etc/nightporter/env`. At minimum, set:
 
 - `DATA_DIR=/var/lib/nightporter/data` and `WORKSPACE_DIR=/var/lib/nightporter/workspace`;
-- `BRAIN` and the matching API key;
+- the API key of your model provider, or none yet: with `BRAIN=auto` the agent then runs as an offline demo until you enter one on the Models screen;
 - `WEBHOOK_SECRET` and `APPROVAL_SECRET` (use at least 24 random characters for the approval secret);
 - `SANDBOX=bwrap`, so the service refuses to start if the sandbox cannot run;
 - `TZ`, so cron routines fire in your time zone.
