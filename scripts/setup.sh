@@ -362,6 +362,19 @@ as_root() {
   else return 126; fi
 }
 
+# Routes that put the UI under a path, on any address of this machine. It does not work there.
+warn_path_routes() {
+  local site path_ port
+  while read -r site path_; do
+    [ -n "$path_" ] || continue
+    port="${site##*:}"
+    case "$port" in *[!0-9]*) port=443 ;; esac
+    warn "$site$path_ goes to the agent, and the control UI does not work under a path. Remove it: sudo tailscale serve --https=$port --set-path=$path_ off"
+  done <<<"$(tailscale serve status 2>/dev/null </dev/null |
+    awk -v port="$UI_PORT" '/^https?:/ { site = $1 }
+      site ~ /^https:/ && $1 == "|--" && $2 != "/" && ($4 == "http://127.0.0.1:" port || $4 == "http://localhost:" port) { print site, $2 }')"
+}
+
 # Point Tailscale Serve at the published port. Never at the agent's Unix socket in Docker's volume: tailscaled is
 # root and follows links, so code in the container could put one there to any socket of this machine.
 # The agent works without Serve, so a failure is a warning.
@@ -369,6 +382,7 @@ publish_tailscale() {
   local target path_ to code=0 wait=30 cmd
   target="http://127.0.0.1:$UI_PORT"
   cmd="tailscale serve --bg --https=$TS_PORT $target"
+  warn_path_routes
   while read -r path_ to; do
     [ "$path_" = / ] || continue
     case "$to" in
@@ -393,12 +407,6 @@ publish_tailscale() {
     return 0
   fi
   TS_PUBLISHED=true
-  while read -r path_ to; do
-    case "$path_" in "" | /) continue ;; esac
-    case "$to" in "$target" | "http://localhost:$UI_PORT")
-      warn "$(tailscale_origin)$path_ also goes to the agent, and the control UI does not work under a path. Remove it: sudo tailscale serve --https=$TS_PORT --set-path=$path_ off" ;;
-    esac
-  done <<<"$(tailscale_routes)"
 }
 
 # ----------------------------------------------------------------------------

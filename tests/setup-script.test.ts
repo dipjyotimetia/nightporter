@@ -368,9 +368,21 @@ describe.skipIf(process.platform !== "linux")("setup.sh --with-tailscale", () =>
 
   it("says how to remove a route under a path", async () => {
     const own = "http://127.0.0.1:23456";
-    const routes = `https://${NAME} (tailnet only)\\n|-- /            proxy ${own}\\n|-- /nightporter proxy ${own}\\n`;
+    const routes = [
+      `https://${NAME} (tailnet only)`,
+      "|-- /            proxy http://127.0.0.1:3000",
+      `|-- /nightporter proxy ${own}`,
+      "|-- /other       proxy http://127.0.0.1:3000",
+      "",
+      `https://${NAME}:8443 (tailnet only)`,
+      `|-- /      proxy ${own}`,
+      `|-- /agent proxy ${own}`,
+      "",
+    ].join("\\n");
     const result = await publish({ FAKE_ROUTES: routes }, ["--port", "23456"]);
-    expect(result.output).toContain("--set-path=/nightporter off");
+    expect(result.output).toContain("--https=443 --set-path=/nightporter off");
+    expect(result.output).toContain("--https=8443 --set-path=/agent off");
+    expect(result.output).not.toContain("--set-path=/other");
   });
 
   it("keeps the agent running and prints the command when Serve is not enabled", async () => {
