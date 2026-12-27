@@ -95,7 +95,7 @@ First, once per tailnet, the person turns on MagicDNS and HTTPS certificates at 
 ./scripts/setup.sh --yes --with-tailscale --tailscale-port 8443    # when another app has the address
 ```
 
-If an older copy says `unknown option`, download the script again as in step 3a and run that one with `--dir ~/nightporter` added. It sets `PUBLIC_ORIGIN` and `TRUSTED_PROXIES` and publishes the port. When it cannot use `sudo` it prints the command: give that to the person. When Tailscale prints a link to enable Serve, give them the link and wait. Docker Desktop needs the [Tailscale container](https://dipjyotimetia.github.io/nightporter/docs/setup/docker.html#tailscale-sidecar) instead.
+If an older copy says `Unknown argument`, download the script again as in step 3a and run that one with `--dir ~/nightporter` added. It sets `PUBLIC_ORIGIN` and `TRUSTED_PROXIES` and publishes the port. When it cannot use `sudo` it prints the command: give that to the person. When Tailscale prints a link to enable Serve, give them the link and wait. Docker Desktop needs the [Tailscale container](https://dipjyotimetia.github.io/nightporter/docs/setup/docker.html#tailscale-sidecar) instead.
 
 **Native:** follow <https://dipjyotimetia.github.io/nightporter/docs/setup/tailscale.html>.
 
