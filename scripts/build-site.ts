@@ -200,6 +200,8 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 for (const name of COPIED) cpSync(join(ROOT, "site", name), join(OUT, name), { recursive: true });
 for (const name of INSTALLERS) cpSync(join(ROOT, "scripts", name), join(OUT, name));
+// The instructions for an AI agent that sets this up, at an address a person can paste to it.
+cpSync(join(ROOT, "skills", "nightporter-setup", "SKILL.md"), join(OUT, "SKILL.md"));
 cpSync(join(ROOT, "docs", "assets"), join(OUT, "docs", "assets"), { recursive: true });
 const pages = buildDocs();
 await buildDiagrams();

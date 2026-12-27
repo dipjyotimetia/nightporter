@@ -85,6 +85,8 @@ On Ubuntu 23.10 and later hosts, unprivileged user namespaces are also restricte
 sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0    # persist it in /etc/sysctl.d/
 ```
 
+For a native installation, [a profile for bubblewrap](linux-systemd.md#ubuntu-let-bubblewrap-work) is enough.
+
 CI checks this mode on every pull request.
 
 ## Host access

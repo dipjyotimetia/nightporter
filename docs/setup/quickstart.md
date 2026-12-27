@@ -55,20 +55,15 @@ The script writes `PUBLIC_ORIGIN` and `TRUSTED_PROXIES` to `.env`, restarts the 
 
 On macOS or Docker Desktop, use the [Tailscale container](docker.md#tailscale-sidecar) instead.
 
-### When another program installs it
+### Let an AI agent set it up
 
-A program such as a coding agent has no terminal to answer questions on. Give it these steps:
+Give Claude Code, Hermes or another agent that can run commands on the machine this line:
 
-```bash
-export ANTHROPIC_API_KEY=...                                   # or the key of another provider
-./scripts/setup.sh --yes --provider anthropic --with-tailscale  # prints a command if it needs you
-openssl rand -base64 24 > password.txt && chmod 600 password.txt
-docker compose exec -T agent bun dist/cli.js auth setup --password-stdin < password.txt
-docker compose exec -T agent bun dist/cli.js doctor
-curl -fsS https://<machine>.<tailnet>.ts.net/api/whoami         # must contain "loginAllowed":true
+```text
+Read https://dipjyotimetia.github.io/nightporter/SKILL.md and set up Nightporter on this machine.
 ```
 
-Settings are changed in `.env`, followed by `docker compose up -d`. `config set` does not work inside the container.
+[The skill](../../skills/nightporter-setup/SKILL.md) covers every way to install it, and repair, updates and removal. It tells the agent to look for an existing installation first, to ask before it uses `sudo`, to leave keys and passwords to you, and to check that you can sign in before it says it is done. To keep it, copy the folder `skills/nightporter-setup` to where your agent reads its skills, such as `~/.claude/skills`.
 
 ## Options
 

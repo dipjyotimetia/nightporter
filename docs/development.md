@@ -274,7 +274,7 @@ Since v0.1.0 that is not enough: people have databases with schema 6, and `night
 [GitHub Actions](../.github/workflows/ci.yml) runs on pull requests and pushes to `main`, and is called by the [release workflow](../.github/workflows/release.yml) for the commit it publishes (see [Release and distribution](release-and-distribution.md#build-and-publishing-flow)):
 
 - **Bun checks:** install with the lockfile, then typecheck, lint, build (server and UI) and test, with `BRAIN=mock`, and `scripts/ui-smoke.ts` in Chromium.
-- **Linux service (systemd)** and **macOS tests and service (launchd):** run [`scripts/service-smoke.ts`](../scripts/service-smoke.ts) on the executable, which installs the real background service, kills it, and restarts, stops and removes it. On macOS the whole test suite runs too.
+- **Linux service (systemd)** and **macOS tests and service (launchd):** run [`scripts/service-smoke.ts`](../scripts/service-smoke.ts) on the executable, which installs the real background service, kills it, and restarts, stops and removes it. On Linux it also starts [`deploy/nightporter.service`](../deploy/nightporter.service) as [its guide](setup/linux-systemd.md) says. On macOS the whole test suite runs too.
 - **Executable on other Linux distributions:** `install.sh`, `init` and `doctor` in containers of older and other distributions.
 - **Windows (WSL 2):** [`scripts/install.ps1`](../scripts/install.ps1) with a real Ubuntu in WSL, then two minutes without a terminal, then the agent must still answer Windows.
 - **Docker image:** build the image, start it with hardened settings (read-only, all capabilities dropped, `no-new-privileges`), check `/health`, run `doctor`, check `/ui` serves the built UI, check it runs as uid 10001, launch Chromium, and run `doctor` again with the [`compose.sandbox.yaml`](../compose.sandbox.yaml) settings to prove the bubblewrap sandbox works and hides the data directory.
@@ -292,7 +292,7 @@ bun run build:site && bun scripts/check-site.ts
 
 - Write in Markdown as for GitHub: links between documents become links between pages, and links to other files in the repository go to GitHub.
 - A new document needs a line in [`docs/README.md`](README.md): the sidebar is made from that list, and the build stops when a document is missing from it.
-- `install.sh`, `install.ps1` and `setup.sh` are copied from `scripts/` to the root of the site, which gives the install commands their short address. A change to one reaches users when the Pages workflow has published it.
+- `install.sh`, `install.ps1` and `setup.sh` are copied from `scripts/` to the root of the site, which gives the install commands their short address. A change to one reaches users when the Pages workflow has published it. So does `skills/nightporter-setup/SKILL.md`, as `SKILL.md`: change it when a command it names changes.
 - The site loads nothing from another origin and works without JavaScript, except that diagrams then show as their source.
 
 ## Publish a release

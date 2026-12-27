@@ -174,6 +174,8 @@ export interface InitResult {
   existingState: boolean;
   provider: string;
   missing: string[];
+  /** Keys given in this shell and not saved, so a background service does not see them (names only). */
+  shellOnly: string[];
   passwordConfigured: boolean;
   url: string;
   /** The background service was set up by this run and is up. */
@@ -304,6 +306,13 @@ async function setUpAccess(
   return undefined;
 }
 
+/** The provider's key when only this shell has it. Its owner decides whether to save it, so a run without questions does not. */
+function keyOfThisShell(draft: SettingsDraft, provider: string): string[] {
+  if (!isProvider(provider) || provider === "mock") return [];
+  const variable = PROVIDER_KEY_ENV[provider];
+  return process.env[variable] && !draft.saved(variable) && !draft.saved(`${variable}_FILE`) ? [variable] : [];
+}
+
 async function usesChatGptPlan(draft: SettingsDraft, dirs: StateDirs, interactive: boolean): Promise<boolean> {
   if (draft.current("OPENAI_AUTH") === "chatgpt") return true;
   if (!interactive || draft.has("OPENAI_API_KEY")) return false;
@@ -390,6 +399,7 @@ export async function initCommand(options: InitOptions = {}): Promise<InitResult
     existingState,
     provider,
     missing: missing === undefined ? [] : [missing],
+    shellOnly: keyOfThisShell(draft, provider),
     passwordConfigured,
     url: `http://${host.includes(":") ? `[${host}]` : host}:${config.port}/ui`,
     running,
@@ -418,6 +428,11 @@ export function describeInit(result: InitResult): string {
         : key === OPENROUTER_SIGN_IN
           ? `Missing:   ${key}. Sign in on the dashboard's Models screen, or run \`nightporter openrouter login\`.`
           : `Missing:   ${key}. Add it with \`nightporter config set ${key}\` before serving.`,
+    );
+  }
+  for (const key of result.shellOnly) {
+    lines.push(
+      `Not saved: ${key} is set in this shell only. For the background service: nightporter config set ${key}`,
     );
   }
   lines.push(

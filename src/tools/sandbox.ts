@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { Config } from "../core/config.js";
 import { openCommandNetwork, type CommandNetwork } from "./command-network.js";
@@ -60,6 +60,15 @@ export function probeBwrap(): BwrapProbe {
     };
   }
   return probe;
+}
+
+/** Whether this kernel lets only programs with an AppArmor profile create namespaces, as Ubuntu has since 23.10. */
+export function appArmorRestricts(file = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns"): boolean {
+  try {
+    return readFileSync(file, "utf8").trim() === "1";
+  } catch {
+    return false;
+  }
 }
 
 /** Variables a sandboxed command may inherit. Everything else, including API keys, is dropped. */

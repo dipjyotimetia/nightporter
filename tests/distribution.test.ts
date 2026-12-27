@@ -129,8 +129,11 @@ describe("init and version commands", () => {
 
   it("picks the provider whose key is in the environment", async () => {
     const result = await cli(["init", "--non-interactive", "--json"], { OPENAI_API_KEY: "sk-test" });
-    expect(JSON.parse(result.stdout)).toMatchObject({ provider: "openai", missing: [] });
+    expect(JSON.parse(result.stdout)).toMatchObject({ provider: "openai", missing: [], shellOnly: ["OPENAI_API_KEY"] });
     expect(readFileSync(envFile(), "utf8")).not.toContain("sk-test");
+    const told = await cli(["init", "--non-interactive"], { OPENAI_API_KEY: "sk-test" });
+    expect(told.stdout).toContain("nightporter config set OPENAI_API_KEY");
+    expect(JSON.parse((await cli(["init", "--non-interactive", "--json"])).stdout).shellOnly).toEqual([]);
   });
 
   it("rejects an out-of-range port and ignores a desktop BROWSER command", async () => {

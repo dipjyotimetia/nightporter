@@ -115,12 +115,22 @@ describe("starting in a sandbox", () => {
       sandbox: "none",
       sandboxProbe: "refused",
       probe: false,
-      installation: { ...(await installationDoctor(runtime.config)), bubblewrap: "/usr/bin/bwrap" },
+      installation: {
+        ...(await installationDoctor(runtime.config)),
+        bubblewrap: "/usr/bin/bwrap",
+        appArmorRestricts: false,
+      },
     };
+    const sandboxCheck = async () => (await healthChecks(facts)).find((item) => item.name === "Sandbox");
     try {
-      const check = (await healthChecks(facts)).find((item) => item.name === "Sandbox");
+      const check = await sandboxCheck();
       expect(check?.detail).toContain("every shell command waits for your approval");
       expect(check?.fix).toContain("sandboxes.md");
+      // Ubuntu needs one file for bubblewrap. In a container that file changes nothing.
+      facts.installation.appArmorRestricts = true;
+      expect((await sandboxCheck())?.fix).toContain("linux-systemd.md#ubuntu-let-bubblewrap-work");
+      facts.installation.packaging = "container";
+      expect((await sandboxCheck())?.fix).toContain("sandboxes.md");
     } finally {
       await runtime.close();
     }

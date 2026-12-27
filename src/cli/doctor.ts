@@ -422,7 +422,9 @@ function sandboxChecks({ config, installation, sandbox, sandboxProbe }: DoctorFa
         ? "bubblewrap cannot start here, so every shell command waits for your approval"
         : "none, so every shell command waits for your approval",
       fix: refused
-        ? "allow it user namespaces, or keep approving commands: docs/setup/sandboxes.md"
+        ? installation.appArmorRestricts && installation.packaging !== "container"
+          ? "give bubblewrap an AppArmor profile, once: docs/setup/linux-systemd.md#ubuntu-let-bubblewrap-work"
+          : "allow it user namespaces, or keep approving commands: docs/setup/sandboxes.md"
         : config.sandbox === "none"
           ? "set SANDBOX=auto"
           : installation.platform === "linux"

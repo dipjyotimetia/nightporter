@@ -60,7 +60,7 @@ function problemWith(file: string, { value, loads }: Reference): string | undefi
 }
 
 // The install commands are text, not links, so the check of links does not see them.
-for (const name of ["install.sh", "install.ps1", "setup.sh"]) {
+for (const name of ["install.sh", "install.ps1", "setup.sh", "SKILL.md"]) {
   if (!existsSync(join(siteDir, name))) problems.push(`dist/site has no ${name}, which the install commands download`);
 }
 

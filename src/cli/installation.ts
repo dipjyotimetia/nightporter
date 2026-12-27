@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Config } from "../core/config.js";
 import { buildReport, packaging } from "../core/version.js";
 import { loadUi } from "../http/ui/static.js";
+import { appArmorRestricts } from "../tools/sandbox.js";
 import { errorMessage } from "../util/errors.js";
 
 interface BrowserCheck {
@@ -93,6 +94,7 @@ export async function installationDoctor(config: Config) {
       : { ok: false, problem: "git not found: checkpoints and rollback are unavailable" },
     ripgrep: Bun.which("rg") ?? null,
     bubblewrap: Bun.which("bwrap") ?? null,
+    appArmorRestricts: appArmorRestricts(),
     docker: Bun.which("docker") ?? null,
   };
 }

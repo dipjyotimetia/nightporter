@@ -61,7 +61,7 @@ describe("settings file", () => {
 describe("deploy/", () => {
   it("does not cover parts of /proc, which stops bubblewrap", () => {
     const unit = readFileSync(path.join(REPO, "deploy/nightporter.service"), "utf8");
-    expect(unit).not.toMatch(/^(ProtectKernelTunables|ProtectKernelLogs|ProtectProc|ProcSubset)=/m);
+    expect(unit).not.toMatch(/^(ProtectKernelTunables|ProtectKernelLogs|ProtectHostname|ProtectProc|ProcSubset)=/m);
   });
 
   it("has an env file that a shell reads as systemd does", () => {

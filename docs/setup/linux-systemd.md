@@ -9,7 +9,7 @@ Host access is safe only with the agent separated from its own runtime data. Run
 ## Requirements
 
 - Linux with systemd.
-- [Bun](https://bun.sh) 1.5 or later.
+- [Bun](https://bun.sh) 1.5 or later. Its installer needs `curl` and `unzip`.
 - bubblewrap, git (for checkpoints) and ripgrep.
 - socat, if you use `ENGINE=claude-agent-sdk` or `SANDBOX_ALLOWED_HOSTS`: both need it next to bubblewrap.
 - An API key for Anthropic, OpenAI, Gemini or OpenRouter, or a [subscription](../configuration.md#api-key-or-subscription).
@@ -18,18 +18,57 @@ Host access is safe only with the agent separated from its own runtime data. Run
 
 ```bash
 sudo apt install bubblewrap socat git ripgrep  # or dnf / pacman
+sudo install -m 755 "$(command -v bun)" /usr/local/bin/bun    # its installer puts it in your home, where sudo and the service cannot find it
 sudo useradd --system --create-home --home-dir /var/lib/nightporter nightporter
 sudo install -d -o nightporter -g nightporter -m 700 /var/lib/nightporter/{data,workspace}
 sudo git clone https://github.com/dipjyotimetia/nightporter /opt/nightporter
 cd /opt/nightporter && sudo bun install --frozen-lockfile && sudo bun run build
 sudo install -d -m 750 -g nightporter /etc/nightporter
-sudo install -m 600 deploy/env.example /etc/nightporter/env   # then fill in keys
-sudo install -m 644 deploy/nightporter.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now nightporter
-sudo sh -c 'set -a; . /etc/nightporter/env; exec sudo -E -u nightporter "$(command -v bun)" dist/cli.js doctor'
+sudo install -m 600 deploy/env.example /etc/nightporter/env
+sudo sed -i "s/^WEBHOOK_SECRET=$/&$(openssl rand -hex 32)/; s/^APPROVAL_SECRET=$/&$(openssl rand -hex 32)/" /etc/nightporter/env
+sudoedit /etc/nightporter/env                  # BRAIN with its key (BRAIN=mock needs none), and TZ
 ```
 
-Point `ExecStart` in the unit at your `bun` binary if it is not `/usr/local/bin/bun`.
+On Ubuntu, do [the next step](#ubuntu-let-bubblewrap-work) before you start it. Then:
+
+```bash
+sudo install -m 644 deploy/nightporter.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now nightporter
+curl -fsS --retry 10 --retry-delay 2 --retry-all-errors http://127.0.0.1:8787/ready
+```
+
+Other commands run as the agent's user with its settings. This helper does that, in `/opt/nightporter`:
+
+```bash
+as_agent() { sudo sh -c 'set -a; . /etc/nightporter/env; exec sudo -E -u nightporter /usr/local/bin/bun dist/cli.js "$@"' sh "$@"; }
+as_agent auth setup     # choose the dashboard password
+as_agent doctor
+```
+
+Open <http://localhost:8787/ui> on this machine and sign in. If the service does not start, `journalctl -u nightporter -n 20` says why.
+
+### Ubuntu: let bubblewrap work
+
+Ubuntu 23.10 and later stop ordinary programs from creating the namespaces that bubblewrap needs, and the service then refuses to start. Check it with:
+
+```bash
+bwrap --ro-bind / / --unshare-user --unshare-net true && echo works
+```
+
+If that prints an error, allow it for bubblewrap alone:
+
+```bash
+sudo tee /etc/apparmor.d/bwrap >/dev/null <<'EOF'
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+}
+EOF
+sudo apparmor_parser -r /etc/apparmor.d/bwrap
+```
+
+Any program on the machine can then get such a namespace by starting `bwrap`. The [standalone executable](../operations.md#standalone-executable) needs the same step for its sandbox; without it, it runs and asks you before every command.
 
 ## The env file
 
@@ -70,8 +109,8 @@ Start the service, check in `journalctl -u nightporter` that it runs, keep a cop
 
 - `ProtectSystem=strict` with `ReadWritePaths=/var/lib/nightporter`, so the service can write only its data and workspace;
 - `ProtectHome=read-only`, `PrivateTmp`, `PrivateDevices`, `NoNewPrivileges` and an empty capability set; the agent user never needs `sudo`;
-- kernel module, clock, hostname and control group protections, a native-only system call architecture, and limits of 4 GB memory and 512 tasks;
-- `RestrictNamespaces=no`, because bubblewrap needs to create namespaces, and no `ProtectKernelTunables` or `ProtectKernelLogs`, because with either bubblewrap cannot mount `/proc` and the service refuses to start;
+- kernel module, clock and control group protections, a native-only system call architecture, and limits of 4 GB memory and 512 tasks;
+- `RestrictNamespaces=no`, because bubblewrap needs to create namespaces, and no `ProtectKernelTunables`, `ProtectKernelLogs` or `ProtectHostname`, because with any of them bubblewrap cannot mount `/proc` and the service refuses to start;
 - `RuntimeDirectory=nightporter` (`/run/nightporter`, mode 0700), which holds the private socket for `tailscale serve`.
 
 The unit orders itself after `tailscaled.service` but does not require it.
