@@ -4,7 +4,16 @@
  * variants, source builds, and that a failed update keeps the previous pin.
  */
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -102,11 +111,12 @@ async function setup(
     backupFails?: boolean;
     brokenStarts?: number;
     env?: Record<string, string>;
+    script?: string;
   } = {},
 ) {
   writeFileSync(log, "");
   const port = 20000 + Math.floor(Math.random() * 20000);
-  const proc = Bun.spawn(["bash", SCRIPT, "--port", String(port), ...args, "--yes", "--dir", dir], {
+  const proc = Bun.spawn(["bash", fake.script ?? SCRIPT, "--port", String(port), ...args, "--yes", "--dir", dir], {
     env: {
       PATH: `${bin}:/usr/bin:/bin`,
       HOME: root,
@@ -296,6 +306,109 @@ describe("setup.sh update", () => {
     expect(result.output).toContain("did not come back either");
     expect(saved("NIGHTPORTER_IMAGE")).toBe(`${REPO}:0.1.0`);
   }, 30_000);
+});
+
+describe("setup.sh update in a clone", () => {
+  const latest = `${REPO}:latest`;
+  let upstream: string;
+
+  const git = (cwd: string, ...args: string[]) => {
+    const run = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd });
+    if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+    return run.stdout.toString().trim();
+  };
+  const note = () => readFileSync(path.join(dir, "note.txt"), "utf8");
+
+  /** A clone made at 0.1.0, of a repository that has released 0.2.0 and moved on since. */
+  beforeEach(async () => {
+    upstream = path.join(root, "upstream");
+    mkdirSync(path.join(upstream, "scripts"), { recursive: true });
+    mkdirSync(path.join(upstream, "src"));
+    for (const file of ["compose.yaml", ".env.example", "Dockerfile", ".gitignore", "scripts/setup.sh"])
+      copyFileSync(path.resolve(file), path.join(upstream, file));
+    writeFileSync(path.join(upstream, "src", "cli.ts"), "");
+    git(upstream, "init", "-q", "-b", "main");
+    for (const version of ["0.1.0", "0.2.0", "next"]) {
+      writeFileSync(path.join(upstream, "note.txt"), version);
+      git(upstream, "add", "-A");
+      git(upstream, "commit", "-q", "-m", version);
+      if (version !== "next") git(upstream, "tag", "-a", `v${version}`, "-m", version);
+      if (version === "0.1.0") git(root, "clone", "-q", upstream, dir);
+    }
+    writeFileSync(
+      path.join(bin, "curl"),
+      FAKE_CURL.replace(
+        "\nif",
+        '\ncase "$*" in */releases/latest*) printf https://github.com/x/y/releases/tag/v0.2.0; exit 0 ;; esac\nif',
+      ),
+      { mode: 0o755 },
+    );
+    const made = await run(["--provider", "mock", "--no-start", "--image", latest]);
+    if (made.code !== 0) throw new Error(made.output);
+  });
+
+  const run = (args: string[], fake: Parameters<typeof setup>[1] = {}) =>
+    setup(args, {
+      pullable: [latest],
+      running: true,
+      ...fake,
+      script: path.join(dir, "scripts/setup.sh"),
+      env: {
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: `url.${upstream}.insteadOf`,
+        GIT_CONFIG_VALUE_0: "https://github.com/dipjyotimetia/nightporter.git",
+        ...fake.env,
+      },
+    });
+
+  it("moves the files to the release of the image, not to main", async () => {
+    const result = await run(["update"]);
+    expect(result).toMatchObject({ code: 0 });
+    expect(note()).toBe("0.2.0");
+    expect(git(dir, "symbolic-ref", "--short", "HEAD")).toBe("main");
+  });
+
+  it("puts the files back when the new version does not start", async () => {
+    const result = await run(["update"], { brokenStarts: 1 });
+    expect(result.code).not.toBe(0);
+    expect(result.output).toContain("previous version is running again");
+    expect(note()).toBe("0.1.0");
+  });
+
+  it("leaves a clone alone that has changes, commits or a branch of its own, and says so", async () => {
+    writeFileSync(path.join(dir, "note.txt"), "mine");
+    const changed = await run(["update"]);
+    expect(changed).toMatchObject({ code: 0 });
+    expect(changed.output).toContain("changes of your own");
+    expect(note()).toBe("mine");
+
+    git(dir, "commit", "-q", "-am", "mine");
+    const committed = await run(["update"]);
+    expect(committed).toMatchObject({ code: 0 });
+    expect(committed.output).toContain("could not move it forward");
+    expect(note()).toBe("mine");
+
+    git(dir, "checkout", "-q", "-b", "topic", "v0.1.0");
+    const branch = await run(["update"]);
+    expect(branch.output).toContain("a branch other than main");
+    expect(note()).toBe("0.1.0");
+  }, 40_000);
+
+  it("does not take a clone back that is newer than the release", async () => {
+    git(dir, "pull", "-q", "--ff-only");
+    const result = await run(["update"]);
+    expect(result).toMatchObject({ code: 0 });
+    expect(result.output).not.toContain("stay as they are");
+    expect(note()).toBe("next");
+  });
+
+  it("says when the control UI is published under a path", async () => {
+    const routes = (port: string) =>
+      `https://${NAME} (tailnet only)\\n|-- /nightporter proxy http://127.0.0.1:${port}\\n`;
+    const result = await run(["update", "--port", "23456"], { env: { FAKE_ROUTES: routes("23456") } });
+    expect(result.output).toContain("--set-path=/nightporter off");
+    expect(result.output).toContain("--with-tailscale --tailscale-port 8443");
+  });
 });
 
 describe("setup.sh without a checkout", () => {

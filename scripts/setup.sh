@@ -364,15 +364,20 @@ as_root() {
 
 # Routes that put the UI under a path, on any address of this machine. It does not work there.
 warn_path_routes() {
-  local site path_ port
+  local site path_ port found=false
+  have tailscale || return 0
   while read -r site path_; do
     [ -n "$path_" ] || continue
     port="${site##*:}"
     case "$port" in *[!0-9]*) port=443 ;; esac
     warn "$site$path_ goes to the agent, and the control UI does not work under a path. Remove it: sudo tailscale serve --https=$port --set-path=$path_ off"
+    found=true
   done <<<"$(tailscale serve status 2>/dev/null </dev/null |
     awk -v port="$UI_PORT" '/^https?:/ { site = $1 }
       site ~ /^https:/ && $1 == "|--" && $2 != "/" && ($4 == "http://127.0.0.1:" port || $4 == "http://localhost:" port) { print site, $2 }')"
+  if [ "$found" = true ] && [ "$OPT_TAILSCALE" != on ]; then
+    say "Then publish it at an address of its own: ./scripts/setup.sh --with-tailscale --tailscale-port 8443"
+  fi
 }
 
 # Point Tailscale Serve at the published port. Never at the agent's Unix socket in Docker's volume: tailscaled is
@@ -413,6 +418,7 @@ publish_tailscale() {
 # Files
 
 REFRESHED_FILES="" # "<rel>:<stamp>" of the files install_files replaced, for restore_files
+PREVIOUS_COMMIT="" # where a clone was before update_checkout moved it, for restore_files
 CHECKOUT=""
 SCRIPT_HOME="" # an install directory holding this script (scripts/setup.sh)
 NIGHTPORTER_DIR=""
@@ -474,8 +480,14 @@ restore_files() {
     rel="${item%:*}"
     mv "$NIGHTPORTER_DIR/$rel.bak.${item##*:}" "$NIGHTPORTER_DIR/$rel"
   done
-  REFRESHED_FILES=""
+  if [ -n "$PREVIOUS_COMMIT" ]; then
+    git -C "$CHECKOUT" reset --quiet --keep "$PREVIOUS_COMMIT" || warn "Could not put the clone back to $PREVIOUS_COMMIT."
+  fi
+  keep_files
 }
+
+# The refreshed files belong to what runs now, so nothing puts the old ones back.
+keep_files() { REFRESHED_FILES="" PREVIOUS_COMMIT=""; }
 
 resolve_dir() {
   detect_checkout
@@ -812,6 +824,41 @@ select_files_ref() {
   if [ -n "$release" ]; then NIGHTPORTER_REF="v$release"; fi
 }
 
+# Bring a clone to the release its image belongs to: otherwise this script and the compose files stay old while the
+# image moves on. Only forward, and never over someone's own work.
+update_checkout() {
+  local image release before why=""
+  image="$(current_image)"
+  release="$(image_release "$image")"
+  if [ -z "$release" ] && is_stable_alias "$image"; then release="$(latest_release)"; fi
+  if [ -z "$release" ]; then
+    say "Running from a clone: its files are used as they are. Update them with git pull."
+    return 0
+  fi
+  before="$(git -C "$CHECKOUT" rev-parse HEAD 2>/dev/null || true)"
+  if [ -z "$before" ]; then why="git cannot read it"
+  elif [ -n "$(git -C "$CHECKOUT" status --porcelain --untracked-files=no)" ]; then why="it has changes of your own"
+  else
+    # Detached (a checked-out tag) prints nothing.
+    case "$(git -C "$CHECKOUT" symbolic-ref --quiet --short HEAD || true)" in
+      "" | main) ;;
+      *) why="it is on a branch other than main" ;;
+    esac
+  fi
+  if [ -z "$why" ]; then
+    step "Updating the files in this clone to v$release"
+    if ! git -C "$CHECKOUT" fetch --quiet --no-tags "https://github.com/$NIGHTPORTER_REPO.git" "refs/tags/v$release" </dev/null; then
+      why="v$release could not be fetched"
+    elif ! git -C "$CHECKOUT" merge --quiet --ff-only FETCH_HEAD </dev/null >&2; then
+      why="git could not move it forward to v$release"
+    elif [ "$(git -C "$CHECKOUT" rev-parse HEAD)" != "$before" ]; then PREVIOUS_COMMIT="$before"
+    fi
+  fi
+  if [ -n "$why" ]; then
+    warn "The files in $CHECKOUT stay as they are, because $why. This script and the compose files can be older than the image; update them with git pull."
+  fi
+}
+
 # Moving stable aliases chosen by default (not an explicit --image).
 is_stable_alias() {
   case "$1" in
@@ -1034,7 +1081,7 @@ start_stack() {
     die "docker compose up failed (see above)."
   fi
   # Without a version to go back to, the new files belong to what runs now.
-  if [ -z "$OLD_IMAGE_ID" ]; then REFRESHED_FILES=""; fi
+  if [ -z "$OLD_IMAGE_ID" ]; then keep_files; fi
   # --remove-orphans leaves services of a profile that was switched off.
   if [ "$WITH_OBSERVABILITY" = false ] && [ "$OPT_OBSERVABILITY" = off ]; then
     dc --profile observability rm --stop --force otel-lgtm </dev/null >/dev/null 2>&1 || true
@@ -1047,7 +1094,7 @@ start_stack() {
     undo_update
     die "The agent did not report ready in time. Check the logs above, then: cd $NIGHTPORTER_DIR && docker compose logs -f agent"
   fi
-  REFRESHED_FILES=""
+  keep_files
   say "${C_GRN}The agent is ready.${C_OFF}"
   if [ "$WITH_OBSERVABILITY" = true ] && ! wait_http "http://127.0.0.1:$GRAFANA_UI_PORT/api/health" 90; then
     warn "Grafana is not answering yet on port $GRAFANA_UI_PORT; it may still be starting (docker compose logs otel-lgtm)."
@@ -1141,6 +1188,7 @@ cmd_install() {
       esac
     fi
     summary true
+    if [ "$OPT_TAILSCALE" != on ]; then warn_path_routes; fi
   else
     if have docker && docker compose version >/dev/null 2>&1; then
       refresh_compose_env
@@ -1167,14 +1215,14 @@ cmd_update() {
   else
     warn "The agent is not running, so there is no backup and no automatic way back."
   fi
+  # Until the new version starts, a failure such as an image that cannot be pulled
+  # must not leave the running one with files of another release.
+  trap restore_files EXIT
   if [ "$MODE" = in-place ]; then
-    say "Running from a checkout: update the source with git pull first; the compose files here are used as they are."
+    update_checkout
   else
     select_files_ref
     step "Refreshing the compose files from $NIGHTPORTER_REPO@$NIGHTPORTER_REF"
-    # Until the new version starts, a failure such as an image that cannot be pulled
-    # must not leave the running one with files of another release.
-    trap restore_files EXIT
     install_files true
   fi
   # Re-read options from .env without changing them.
@@ -1182,6 +1230,7 @@ cmd_update() {
   configure
   start_stack
   summary true
+  warn_path_routes
 }
 
 cmd_backup() {
