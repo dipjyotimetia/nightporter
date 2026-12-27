@@ -30,6 +30,11 @@ body {
   display: none !important;
 }
 
+/* In index.html, for a page whose files did not load, this one among them. */
+.boot-help {
+  display: none;
+}
+
 b,
 strong {
   font-weight: 550;

@@ -90,7 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           : failure.is("rate_limited")
             ? "Too many attempts. Try again in a minute."
             : failure.is("forbidden")
-              ? "Open this page through localhost or Tailscale Serve."
+              ? "You cannot sign in at this address. Use localhost on the agent's machine."
               : "Sign-in failed. Check your credentials and try again.";
         // Not an updater: the state is "loading" by now, and this goes back to the gate as it was.
         // eslint-disable-next-line bun/react-prefer-updater-function -- see above

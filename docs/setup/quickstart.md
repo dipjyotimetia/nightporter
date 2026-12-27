@@ -35,11 +35,46 @@ cd nightporter
 In a terminal it asks which model provider to use and reads the API key without echoing it. Run it without a terminal, or with `--yes`, and it takes the key from `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` or `OPENROUTER_API_KEY` in the environment, or falls back to the offline mock model. For example, in automation:
 
 ```bash
-export ANTHROPIC_API_KEY=...      # never put keys on the command line
-./scripts/setup.sh --yes --provider anthropic --with-observability
+export OPENAI_API_KEY=...      # or ANTHROPIC_, GEMINI_ or OPENROUTER_API_KEY; never put keys on the command line
+./scripts/setup.sh --yes --provider openai --with-observability
 ```
 
 Interactive installation offers password setup after the service becomes ready. Open <http://localhost:8787/ui> and sign in. If you skip setup or use `--yes`, run `docker compose exec agent bun dist/cli.js auth setup` in the install directory when ready. See [CLI login and password recovery](../operations.md#operator-login).
+
+## Reach it from your other devices
+
+With Tailscale on the same Linux machine:
+
+1. Turn on MagicDNS and HTTPS certificates once for your tailnet, on the [DNS page](https://login.tailscale.com/admin/dns) of the admin console.
+2. Run `./scripts/setup.sh --with-tailscale` in the install directory, for a new installation or one that runs already. If Serve is not enabled on your tailnet, Tailscale prints a link. Open it, and the script goes on.
+3. Set a password with `docker compose exec agent bun dist/cli.js auth setup`, and open `https://<machine>.<tailnet>.ts.net/ui` on another device.
+
+The script writes `PUBLIC_ORIGIN` and `TRUSTED_PROXIES` to `.env`, restarts the agent and points Tailscale Serve at the published port. It needs `sudo` for that last step; when it cannot use it, it prints the command to run. It leaves an address that serves another app alone.
+
+`tailscale serve 8787` on its own is not enough, and neither is a path (`--set-path=/nightporter`). `/ready` answers there, but without those settings nobody can sign in, and under a path the page stays empty. [Tailscale](tailscale.md#with-docker) says why.
+
+On macOS or Docker Desktop, use the [Tailscale container](docker.md#tailscale-sidecar) instead.
+
+### Let an AI agent set it up
+
+Any agent that can run commands on the machine can do it: Codex, Claude Code, Gemini CLI, GitHub Copilot, Cursor, Hermes and others. It needs no installed skill, only this line:
+
+```text
+Read https://dipjyotimetia.github.io/nightporter/SKILL.md and set up Nightporter on this machine.
+```
+
+[The skill](../../skills/nightporter-setup/SKILL.md) covers every way to install it, and repair, updates and removal. It tells the agent to look for an existing installation first, to ask before it uses `sudo`, to leave keys and passwords to you, and to check that you can sign in before it says it is done.
+
+To keep the skill, install it for the agents you use. It follows the open [Agent Skills](https://agentskills.io) format:
+
+| Agent | Command |
+| --- | --- |
+| Any of the 70 or so that [`skills`](https://github.com/vercel-labs/skills) knows (needs Node.js) | `npx skills add dipjyotimetia/nightporter --skill nightporter-setup -g` |
+| Hermes | `hermes skills install https://dipjyotimetia.github.io/nightporter/SKILL.md` |
+| By hand: Codex, Gemini CLI, GitHub Copilot and others | Copy the folder `skills/nightporter-setup` to `~/.agents/skills/` |
+| By hand: Claude Code | Copy it to `~/.claude/skills/` |
+
+The agent that sets it up and the model that Nightporter then uses have nothing to do with each other. Codex can set up a Nightporter that runs on Gemini.
 
 ## Options
 
@@ -49,7 +84,9 @@ Interactive installation offers password setup after the service becomes ready. 
 | `--with-observability` | Adds the `observability` profile: one `otel-lgtm` container with Grafana, Tempo, Prometheus and Loki, and points the agent's OpenTelemetry at it. Grafana on <http://localhost:3000>. |
 | `--with-langfuse` | Adds [`compose.langfuse.yaml`](../../compose.langfuse.yaml): self-hosted Langfuse (6 containers) with a project, API keys and a login created on first start. UI on <http://localhost:3100>. |
 | `--with-sandbox` | Adds [`compose.sandbox.yaml`](../../compose.sandbox.yaml) so `run_command` runs in bubblewrap. Read [Command sandbox](docker.md#command-sandbox) first. |
-| `--without-observability`, `--without-langfuse`, `--without-sandbox` | Turns an option from an earlier run off again. |
+| `--with-tailscale` | Publishes the control UI on your tailnet with the Tailscale that runs on this machine. See [Reach it from your other devices](#reach-it-from-your-other-devices). |
+| `--tailscale-port PORT` | HTTPS port on the tailnet (default 443). Use it with `--with-tailscale` when another app has the address without a port. |
+| `--without-observability`, `--without-langfuse`, `--without-sandbox`, `--without-tailscale` | Turns an option from an earlier run off again. |
 | `--no-browser` | Uses the image without Chromium (`-nobrowser` tags; `INSTALL_BROWSER=false` when building). No `browser_*` tools. |
 | `--build` | Builds the image from source instead of pulling it. |
 | `--image REF` | Runs this image instead of `ghcr.io/dipjyotimetia/nightporter:latest`. |
@@ -150,6 +187,9 @@ What is traced and what content is captured is described in [Observability](../o
 | `Docker Compose X is too old` | Install a current Compose plugin (`docker-compose-plugin` from Docker's repository, or Docker Desktop). |
 | `permission denied` talking to the daemon | `sudo usermod -aG docker $USER`, then log out and in; or use rootless Docker. |
 | `Port 8787 is already in use` | `--port 8790`. For Grafana or Langfuse: `GRAFANA_PORT=3005 ./scripts/setup.sh`, `LANGFUSE_PORT=3105 ./scripts/setup.sh`. |
+| The page at the tailnet address is empty | It is published under a path. Run `./scripts/setup.sh --with-tailscale`, which also says how to remove that route. |
+| The sign-in form at the tailnet address is off | The agent does not know that address. Run `./scripts/setup.sh --with-tailscale`. |
+| `Serve is not enabled on your tailnet` | Open the link that Tailscale printed, then run the script again. |
 | `denied` when pulling `ghcr.io/...` | The tag does not exist, or the image is in a private package of your own fork. The script offers `edge` or a source build, or stops without a terminal: choose with `--image` or `--build`. |
 | Build fails at `apt-get` or `playwright install` | The build needs network access to Debian mirrors and Playwright's CDN. Use `--no-browser` to skip Chromium, or pull the published image. |
 | The agent does not become ready | The script prints the last log lines. `docker compose logs agent` shows the rest; `docker compose exec agent bun dist/cli.js doctor` checks the configuration. A model key that is set but wrong shows up here. |

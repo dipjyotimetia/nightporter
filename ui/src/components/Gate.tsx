@@ -28,7 +28,10 @@ export function Gate() {
         {!whoami ? (
           <p className="muted">Waiting for the agent.</p>
         ) : !allowed ? (
-          <p className="muted">Sign in through localhost or Tailscale Serve.</p>
+          <p className="muted">
+            You cannot sign in at this address. Open localhost on the agent's machine, or run nightporter doctor there
+            to see what this address needs.
+          </p>
         ) : null}
         {error ? (
           <p className="gate-error" role="alert">

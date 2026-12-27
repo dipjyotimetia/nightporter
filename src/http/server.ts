@@ -109,7 +109,9 @@ function refusedPage(res: ServerResponse, rejection: string): void {
     ? "You came here by a link on another website. The agent opens no page that way, so that no website can use " +
       "your sign-in.\n\nTo go on, copy the address, open a new tab and paste it there. A bookmark works too."
     : "The agent does not know the name you reached it by. Use one that it knows, such as localhost on its own " +
-      "machine, or add this name to ALLOWED_HOSTS and restart the agent.";
+      "machine, or add this name to ALLOWED_HOSTS and restart the agent.\n\nA Tailscale name (it ends in .ts.net) " +
+      "needs more than that before you can sign in: see docs/setup/tailscale.md, or with Docker run " +
+      "./scripts/setup.sh --with-tailscale.";
   res.writeHead(403, { ...BASE_HEADERS, "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
   res.end(`Nightporter did not open this page: ${rejection}.\n\n${help}\n`);
 }

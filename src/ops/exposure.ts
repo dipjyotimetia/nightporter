@@ -63,7 +63,13 @@ function bindFindings(config: Config, tcp: ListenerView | undefined, inContainer
 
 /** Who else can reach the listener or post events to it. */
 function ingressFindings(config: Config, add: Add): void {
-  if (config.publicOrigin) {
+  if (config.publicOrigin && /\.ts\.net(:\d+)?$/.test(config.publicOrigin)) {
+    add(
+      "proxy.tailnet_origin",
+      "info",
+      `The control UI is served at ${config.publicOrigin}: your tailnet's access rules say who can try to sign in.`,
+    );
+  } else if (config.publicOrigin) {
     add(
       "proxy.public_origin",
       "warn",
@@ -137,6 +143,21 @@ function tailscaleFindings(config: Config, ts: ExposureContext["tailscale"], add
       );
     }
   }
+}
+
+/** Serve to the TCP port gets as far as the page, and there nobody can sign in. */
+function untrustedServeFindings(config: Config, tcp: ListenerView | undefined, inContainer: boolean, add: Add): void {
+  if (config.tailscaleServeSocket || config.publicOrigin || tcp?.scope === "tailnet") return;
+  const name = config.allowedHosts.map((host) => host.replace(/:\d+$/, "")).find((host) => /\.ts\.net$/i.test(host));
+  if (!name) return;
+  add(
+    "tailscale.tcp_target",
+    "warn",
+    `ALLOWED_HOSTS lists ${name}, but nobody can sign in there: the agent does not know that Tailscale Serve is in front of it.`,
+    inContainer
+      ? "Run ./scripts/setup.sh --with-tailscale in the install directory; see docs/setup/tailscale.md."
+      : "Set TAILSCALE_HOSTNAME=auto and TAILSCALE_SERVE_SOCKET, and run `sudo tailscale serve --bg unix:<socket>`; see docs/setup/tailscale.md.",
+  );
 }
 
 function funnelFindings(config: Config, ts: ExposureContext["tailscale"], add: Add): void {
@@ -245,6 +266,7 @@ export function assessExposure(config: Config, context: ExposureContext = {}): E
   bindFindings(config, tcp, inContainer, add);
   ingressFindings(config, add);
   tailscaleFindings(config, ts, add);
+  untrustedServeFindings(config, tcp, inContainer, add);
   funnelFindings(config, ts, add);
   chatFindings(config, add);
   processFindings(config, context, inContainer, add);

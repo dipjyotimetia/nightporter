@@ -395,6 +395,14 @@ describe("exposure check", () => {
     );
     const right = ids({ ...socket, tailscaleHostname: "auto" }, served("unix:/run/nightporter/ui.sock"));
     expect(right.filter((id) => id.startsWith("warn:tailscale"))).toEqual([]);
+    const named = { allowedHosts: ["atlas.tail1234.ts.net:8443"] };
+    expect(ids(named)).toContain("warn:tailscale.tcp_target");
+    expect(ids({ allowedHosts: ["localhost:9000", "agent.example.com"] })).not.toContain("warn:tailscale.tcp_target");
+    expect(ids({ ...named, ...socket })).not.toContain("warn:tailscale.tcp_target");
+    const proxied = { trustedProxies: ["127.0.0.1"], publicOrigin: "https://atlas.tail1234.ts.net:8443" };
+    expect(ids({ ...named, ...proxied })).not.toContain("warn:tailscale.tcp_target");
+    expect(ids(proxied)).toContain("info:proxy.tailnet_origin");
+    expect(ids(proxied)).not.toContain("warn:proxy.public_origin");
     const report = assessExposure(loadConfig({ ...config(), host: "0.0.0.0", allowPublicBind: true }));
     expect(report.posture).toBe("exposed");
     expect(report.findings[0]?.severity).toBe("high");

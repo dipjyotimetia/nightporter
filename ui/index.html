@@ -15,6 +15,18 @@
     <script type="module" src="/src/main.tsx"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- The stylesheet hides this and the app replaces it, so it shows only when neither could be loaded. -->
+      <div class="boot-help">
+        <h1>The control UI did not load</h1>
+        <p>
+          The page is here, but its files are not. That happens when it is published under a path, such as /nightporter.
+        </p>
+        <p>
+          Publish it at the root of its address. If another app has that place, use another port, such as 8443. The page
+          docs/setup/tailscale.md says how.
+        </p>
+      </div>
+    </div>
   </body>
 </html>

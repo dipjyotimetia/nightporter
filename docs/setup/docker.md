@@ -85,6 +85,8 @@ On Ubuntu 23.10 and later hosts, unprivileged user namespaces are also restricte
 sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0    # persist it in /etc/sysctl.d/
 ```
 
+For a native installation, [a profile for bubblewrap](linux-systemd.md#ubuntu-let-bubblewrap-work) is enough.
+
 CI checks this mode on every pull request.
 
 ## Host access
@@ -95,7 +97,13 @@ The agent cannot touch the host beyond what you mount. To let it read your proje
 
 Chromium runs headless inside the container without its own sandbox, as Playwright does by default; the container and the browser's host checks are its boundaries. Its profile lives in the data volume.
 
+## Tailscale on this machine
+
+If Tailscale already runs on the Linux machine, `./scripts/setup.sh --with-tailscale` publishes the control UI with it. See [Tailscale](tailscale.md#with-docker).
+
 ## Tailscale sidecar
+
+Use this on Docker Desktop, or to sign in with your tailnet identity instead of a password.
 
 ```bash
 docker compose --profile tailscale up -d

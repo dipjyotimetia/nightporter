@@ -118,6 +118,16 @@ git clone https://github.com/dipjyotimetia/nightporter.git && cd nightporter
 
 Read [the script](scripts/setup.sh) before you pipe it into a shell. It generates the operator and webhook secrets into `.env` (mode 0600), pulls the published multi-arch image from `ghcr.io/dipjyotimetia/nightporter` (if that fails it asks what to do, or stops without a terminal), starts the hardened container (non-root, read-only root filesystem, no capabilities, UI on `127.0.0.1` only) and waits until it reports ready. Create a password when prompted, then open <http://localhost:8787/ui>. If you skip setup, the dashboard accepts `APPROVAL_SECRET` from `.env` until you configure a password. Re-running it is safe; `./scripts/setup.sh update` upgrades (it backs up first, and returns to the old version if the new one does not start) and `./scripts/setup.sh uninstall` removes it. Flags, generated files and troubleshooting: [Quick start](docs/setup/quickstart.md).
 
+### With an AI agent
+
+Give this line to any agent that can run commands on the machine: Codex, Claude Code, Gemini CLI, GitHub Copilot, Cursor, Hermes and others. [The skill](skills/nightporter-setup/SKILL.md) makes it ask before it uses `sudo`, leaves keys and passwords to you, and has it check that you can sign in:
+
+```text
+Read https://dipjyotimetia.github.io/nightporter/SKILL.md and set up Nightporter on this machine.
+```
+
+To keep the skill, see [Let an AI agent set it up](docs/setup/quickstart.md#let-an-ai-agent-set-it-up).
+
 ### See what it is doing
 
 ```bash

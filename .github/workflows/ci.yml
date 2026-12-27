@@ -169,6 +169,31 @@ jobs:
             export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           fi
           bun scripts/service-smoke.ts dist/native/nightporter
+      - name: The system service of docs/setup/linux-systemd.md, with bubblewrap required
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -qq -y bubblewrap socat >/dev/null
+          guide=docs/setup/linux-systemd.md
+          # Its commands for Ubuntu, as they are in the guide.
+          sed -n '/^sudo tee .etc.apparmor.d.bwrap/,/^```$/p' "$guide" | sed '$d' > "$RUNNER_TEMP/bwrap.sh"
+          grep -q apparmor_parser "$RUNNER_TEMP/bwrap.sh"
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          bash -e "$RUNNER_TEMP/bwrap.sh"
+          bwrap --ro-bind / / --unshare-user --unshare-net true
+          bun run build
+          sudo install -m 755 "$(command -v bun)" /usr/local/bin/bun
+          sudo useradd --system --create-home --home-dir /var/lib/nightporter nightporter
+          sudo install -d -o nightporter -g nightporter -m 700 /var/lib/nightporter/{data,workspace}
+          sudo mkdir /opt/nightporter && sudo cp -r package.json node_modules dist deploy /opt/nightporter/
+          sudo install -d -m 750 -g nightporter /etc/nightporter
+          sudo install -m 600 deploy/env.example /etc/nightporter/env
+          sudo sed -i "s/^BRAIN=.*/BRAIN=mock/; s/^WEBHOOK_SECRET=$/&$(openssl rand -hex 32)/; s/^APPROVAL_SECRET=$/&$(openssl rand -hex 32)/" /etc/nightporter/env
+          sudo install -m 644 deploy/nightporter.service /etc/systemd/system/
+          sudo systemctl daemon-reload && sudo systemctl enable --now nightporter
+          curl -fsS --retry 10 --retry-delay 2 --retry-all-errors http://127.0.0.1:8787/ready ||
+            { sudo journalctl -u nightporter -n 20 --no-pager -o cat; exit 1; }
+          sudo journalctl -u nightporter -o cat | grep '"sandbox":"bwrap"'
 
   distributions:
     name: Executable on other Linux distributions

@@ -18,6 +18,8 @@ Keep the runtime on `127.0.0.1` and use [Tailscale Serve](tailscale.md) through 
 
 ## Recommended setup
 
+These steps are for a native install. With Docker, [`./scripts/setup.sh --with-tailscale`](quickstart.md#reach-it-from-your-other-devices) does them.
+
 1. Install Tailscale on the box and your devices. In the admin console, turn on MagicDNS and HTTPS certificates.
 2. In the env file:
 

@@ -11,6 +11,7 @@ on:
       - "scripts/install.sh"
       - "scripts/install.ps1"
       - "scripts/setup.sh"
+      - "skills/nightporter-setup/**"
       - ".github/workflows/pages.yml"
   pull_request:
     branches: [main]
@@ -22,6 +23,7 @@ on:
       - "scripts/install.sh"
       - "scripts/install.ps1"
       - "scripts/setup.sh"
+      - "skills/nightporter-setup/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 

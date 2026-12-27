@@ -108,6 +108,8 @@ launch="require('playwright-core').chromium.launch().then((b) => b.close()).then
 if [ "$variant" = full ]; then
   docker exec "$name" bun -e "$launch" || fail "Chromium launches in the full image"
   ok "Chromium launches"
+  if docker exec "$name" bun dist/cli.js doctor | grep -i "chromium is not"; then fail "doctor finds Chromium"; fi
+  ok "doctor finds Chromium"
 else
   [ "$(docker exec "$name" printenv BROWSER)" = false ] || fail "BROWSER=false in the browser-free image"
   if docker exec "$name" bun -e "$launch" 2>/dev/null; then fail "the browser-free image contains Chromium"; fi
